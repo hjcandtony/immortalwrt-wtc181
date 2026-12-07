@@ -1,4 +1,4 @@
-name: Build WTC181 ImmortalWrt (Breed initramfs)
+name: Build WTC181 ImmortalWrt (staged)
 
 on:
   workflow_dispatch:
@@ -19,10 +19,20 @@ on:
         default: '00:0C:43:26:59:97'
         type: string
 
+# Staged build: each stage is a separate step with its own log and a
+# VERBOSE (V=s) retry on failure, so the real error is always visible
+# and you know exactly which stage broke.
+#
+# NOTE on speed: splitting does NOT reduce total compile time. It makes
+# failures show up immediately instead of after two hours. Speed comes
+# from the dl + ccache caches. The old staging_dir cache was removed
+# because restoring a half-built tree caused timestamp corruption and
+# actually made rebuilds SLOWER and fail at target/linux/install.
+
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 480
     env:
       CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
 
@@ -38,6 +48,8 @@ jobs:
             gettext git libncurses-dev libssl-dev python3 python3-setuptools \
             rsync unzip zlib1g-dev file wget ccache curl xz-utils vim-common
 
+      # Clone BEFORE restoring any cache, otherwise actions/cache creates
+      # the openwrt/ directory and git clone fails with "already exists".
       - name: Clone ImmortalWrt
         run: |
           rm -rf openwrt
@@ -48,28 +60,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: openwrt/dl
-          key: ${{ runner.os }}-immortalwrt-dl-${{ hashFiles('config/diffconfig.initramfs') }}
+          key: ${{ runner.os }}-immortalwrt-dl-${{ inputs.source_branch }}
           restore-keys: ${{ runner.os }}-immortalwrt-dl-
 
       - name: Cache ccache
         uses: actions/cache@v4
         with:
           path: openwrt/.ccache
-          key: ${{ runner.os }}-immortalwrt-ccache-${{ inputs.source_branch }}-${{ hashFiles('config/diffconfig.initramfs') }}
-          restore-keys: |
-            ${{ runner.os }}-immortalwrt-ccache-${{ inputs.source_branch }}-
-            ${{ runner.os }}-immortalwrt-ccache-
-
-      - name: Cache toolchain / staging_dir
-        uses: actions/cache@v4
-        with:
-          path: |
-            openwrt/staging_dir
-            openwrt/build_dir/toolchain-*
-          key: ${{ runner.os }}-immortalwrt-staging-${{ inputs.source_branch }}-${{ hashFiles('config/diffconfig.initramfs') }}
-          restore-keys: |
-            ${{ runner.os }}-immortalwrt-staging-${{ inputs.source_branch }}-
-            ${{ runner.os }}-immortalwrt-staging-
+          key: ${{ runner.os }}-immortalwrt-ccache-${{ inputs.source_branch }}
+          restore-keys: ${{ runner.os }}-immortalwrt-ccache-
 
       - name: Update feeds
         working-directory: openwrt
@@ -102,22 +101,86 @@ jobs:
           grep -E 'CONFIG_TARGET_ramips_mt7621|CONFIG_TARGET_ramips_mt7621_DEVICE_.*tplink_wtc181|CONFIG_TARGET_ROOTFS_INITRAMFS' .config || true
           if ! grep -q '^CONFIG_TARGET_ramips_mt7621_DEVICE_tplink_wtc181=y$' .config; then
             echo "ERROR: WTC181 device was not selected after make defconfig"
-            echo "Check that config/diffconfig.initramfs uses CONFIG_TARGET_ramips_mt7621_DEVICE_tplink_wtc181=y"
             exit 1
           fi
+          ccache -M 5G
+          ccache -z || true
+          echo "================ CONFIGURATION ================"
+          echo "Kernel version target: ramips/mt7621"
+          echo "Image size limit: 32768k (firmware partition 0x2020000 = 32MB)"
+          echo "ccache dir: $CCACHE_DIR"
 
-      - name: Build firmware
+      # ---------------- STAGED BUILD ----------------
+      # A helper function writes the stage log, and on failure dumps
+      # the error lines plus a full V=s retry of that exact stage.
+
+      - name: "Stage 1/5 - Toolchain"
         working-directory: openwrt
         run: |
           set -o pipefail
-          export CCACHE_DIR="$PWD/.ccache"
-          ccache -M 5G
-          ccache -z || true
-          if ! make -j$(nproc) 2>&1 | tee build.log; then
-            echo "================ BUILD FAILED: ERROR SUMMARY ================"
-            grep -inE '(^|[^a-z])error:|Error [0-9]+|failed to build|No such file or directory|not found|undefined reference|Killed process|disk full' build.log | tail -80 || true
-            echo "================ LAST 60 LINES ================"
-            tail -60 build.log
+          echo "=== STAGE 1: toolchain/install ==="
+          if ! make -j$(nproc) toolchain/install 2>&1 | tee stage1.log; then
+            echo "### STAGE 1 FAILED ###"
+            grep -inE 'error:|Error [0-9]|No such file|not found' stage1.log | tail -60 || true
+            make -j1 V=s toolchain/install 2>&1 | tee stage1-verbose.log | tail -150 || true
+            exit 1
+          fi
+          echo "=== STAGE 1 OK ==="
+
+      - name: "Stage 2/5 - Kernel + DTB"
+        working-directory: openwrt
+        run: |
+          set -o pipefail
+          echo "=== STAGE 2: target/compile (kernel + DTB) ==="
+          if ! make -j$(nproc) target/compile 2>&1 | tee stage2.log; then
+            echo "### STAGE 2 FAILED ###"
+            grep -inE 'error:|Error [0-9]|No such file|not found|dtc|FATAL' stage2.log | tail -60 || true
+            make -j1 V=s target/compile 2>&1 | tee stage2-verbose.log | tail -150 || true
+            exit 1
+          fi
+          echo "=== STAGE 2 OK ==="
+
+      - name: "Stage 3/5 - Packages"
+        working-directory: openwrt
+        run: |
+          set -o pipefail
+          echo "=== STAGE 3: package/compile ==="
+          if ! make -j$(nproc) package/compile 2>&1 | tee stage3.log; then
+            echo "### STAGE 3 FAILED ###"
+            grep -inE 'error:|Error [0-9]|No such file|not found' stage3.log | tail -60 || true
+            make -j1 V=s package/compile 2>&1 | tee stage3-verbose.log | tail -150 || true
+            exit 1
+          fi
+          echo "=== STAGE 3 OK ==="
+
+      - name: "Stage 4/5 - Kernel image + initramfs (known failure point)"
+        working-directory: openwrt
+        run: |
+          set -o pipefail
+          echo "=== STAGE 4: target/linux/install ==="
+          if ! make -j$(nproc) target/linux/install 2>&1 | tee stage4.log; then
+            echo "### STAGE 4 FAILED - THIS IS THE KNOWN FAILURE POINT ###"
+            echo "--- error lines ---"
+            grep -inE 'error:|Error [0-9]|failed to build|No such file|not found|too big|exceed|IMAGE_SIZE' stage4.log | tail -80 || true
+            echo "--- last 60 lines ---"
+            tail -60 stage4.log
+            echo "--- VERBOSE RETRY (V=s) ---"
+            make -j1 V=s target/linux/install 2>&1 | tee stage4-verbose.log | tail -250 || true
+            echo "--- verbose error lines ---"
+            grep -inE 'error:|Error [0-9]|No such file|not found|too big|exceed|IMAGE_SIZE' stage4-verbose.log | tail -60 || true
+            exit 1
+          fi
+          echo "=== STAGE 4 OK ==="
+
+      - name: "Stage 5/5 - Assemble final image"
+        working-directory: openwrt
+        run: |
+          set -o pipefail
+          echo "=== STAGE 5: final make world ==="
+          if ! make -j$(nproc) 2>&1 | tee stage5.log; then
+            echo "### STAGE 5 FAILED ###"
+            grep -inE 'error:|Error [0-9]|failed to build|No such file|not found' stage5.log | tail -80 || true
+            make -j1 V=s 2>&1 | tee stage5-verbose.log | tail -200 || true
             exit 1
           fi
           echo "--- ccache stats ---"
@@ -136,7 +199,6 @@ jobs:
                    -o -name '*tplink_wtc181*initramfs*.bin' \) -print -quit)
           if [ -z "$IMG" ]; then
             echo "ERROR: initramfs image not found"
-            echo "--- selected device config ---"
             grep -E 'CONFIG_TARGET_ramips_mt7621_DEVICE_|CONFIG_TARGET_ROOTFS_INITRAMFS' openwrt/.config || true
             exit 1
           fi
@@ -157,10 +219,11 @@ jobs:
           path: ${{ steps.verify.outputs.image }}
           if-no-files-found: error
 
-      - name: Upload build log on failure
+      - name: Upload build logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
-          path: openwrt/build.log
+          name: build-logs
+          path: |
+            openwrt/stage*.log
           if-no-files-found: ignore
