@@ -31,6 +31,8 @@ scripts/verify.sh                    镜像校验
 
 > 编译加速：之前 `.ccache` 缓存虽然存在，但配置里没有启用 `CONFIG_CCACHE=y`，所以 ccache 实际没工作。现已加入 `CONFIG_DEVEL=y` + `CONFIG_CCACHE=y` + `CONFIG_CCACHE_DIR=".ccache"`，并把 ccache 上限设为 5G；同时新增缓存 `openwrt/staging_dir` 和 `openwrt/build_dir/toolchain-*`，避免每次重新编译交叉工具链。首次缓存填充后，后续同分支同配置编译时间应显著缩短。工作流会在日志里打印 `ccache -s`，可确认命中率。
 
+> 故障修复记录（克隆失败）：第一次加入 toolchain 缓存后，`Clone ImmortalWrt` 报 `fatal: destination path 'openwrt' already exists and is not an empty directory`。根因是 `actions/cache` 在 clone 之前恢复 `openwrt/staging_dir` 时提前创建了 `openwrt/` 目录。现已把 `Clone ImmortalWrt` 移到所有缓存步骤之前，并在 clone 前加 `rm -rf openwrt` 兜底。
+
 ## 3. 关键实现说明
 
 - **DTS 分区**：完全照抄你原厂 `/proc/mtd` 的 15 个分区，`firmware` 在 `0x6c0000`，`rootfs_data` 大小 `0x1580000`。没有启用 EX220 的 `mediatek,nmbm`，因为原厂日志是 RedBoot 分区表 + factory BBT，不是 NMBM。
