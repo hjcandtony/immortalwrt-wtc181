@@ -1,0 +1,65 @@
+# TP-Link WTC181 ImmortalWrt 定制编译仓库
+
+目标：先编译一个**可由 Breed 直接刷入 `firmware` 分区**的最小 initramfs 固件，验证 NAND/分区/按键/eeprom 加载；通过后再做可 sysupgrade 的完整固件。
+
+## 1. 这个仓库里有什么
+
+```
+.github/workflows/build.yml          GitHub Actions 工作流
+patches/mt7621_tplink_wtc181.dts     WTC181 自定义 DTS（原厂 15 分区表）
+patches/wtc181-device.mk             设备定义，工作流按需追加到 mt7621.mk
+config/diffconfig.initramfs          最小 initramfs 配置
+files/etc/config/*                   网络/WiFi/系统配置
+files/etc/hotplug.d/firmware/11-mt76-caldata   从 art 分区加载 eeprom 的兜底脚本
+scripts/build_local.sh               本地一键编译（可选）
+scripts/verify.sh                    镜像校验
+```
+
+## 2. 上传到 GitHub
+
+1. 新建一个 **私有仓库**（eeprom 里有别人的 MAC，不建议公开）。
+2. 把本目录**全部内容**（包括隐藏的 `.github/`）上传到仓库根目录。
+3. 进入 Actions → `Build WTC181 ImmortalWrt (Breed initramfs)` → `Run workflow`。
+4. 输入参数：
+   - `source_branch`：默认 `master`（当前 ImmortalWrt 主线为 6.18 内核）。如要稳定分支可填 `openwrt-24.10`。
+   - `wifi_mac_2g` / `wifi_mac_5g`：**强烈建议改成你自己机器的 MAC**。默认值是 eeprom 提供者那台机器的 MAC，直接用会冲突。
+5. 编译完成后在 Artifacts 下载 `wtc181-initramfs`。
+
+> 故障修复记录：首轮编译时 `Verify artifact` 报 `initramfs image not found`，根因是 `config/diffconfig.initramfs` 里的设备选择符号曾误写为 `CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_tplink_wtc181=y`，正确的符号是 `CONFIG_TARGET_ramips_mt7621_DEVICE_tplink_wtc181=y`。错误符号会被 `make defconfig` 静默忽略，导致没有选中 WTC181，也就不会生成镜像。现已修正，并在配置阶段提前检查，避免再次白编译。
+
+## 3. 关键实现说明
+
+- **DTS 分区**：完全照抄你原厂 `/proc/mtd` 的 15 个分区，`firmware` 在 `0x6c0000`，`rootfs_data` 大小 `0x1580000`。没有启用 EX220 的 `mediatek,nmbm`，因为原厂日志是 RedBoot 分区表 + factory BBT，不是 NMBM。
+- **按键**：reset=GPIO8、WPS=GPIO6（低有效）。
+- **LED**：power=4、usb=13、wan-orange=14、lan=15、wifi5g=16、wifi2g=18、wan-green=45。若某个灯不亮或对应错误，需真机逐灯实测后改 DTS。
+- **LAN/WAN**：`switch0` port0-3 = lan1-4，port4 = wan；如果实际 WAN 口不对，交换 `port@4` 标签即可。
+- **eeprom**：你已经把 eeprom 写进 `art` 分区。DTS 里用 `nvmem-cells` 从 `art` 偏移 0 读 3584 字节；同时 hotplug 脚本会在驱动找不到文件时从 `/dev/mtd2` 复制一份到 `/lib/firmware/mediatek/`，双保险。
+- **串口**：`console=ttyS0,57600`。若串口无输出，改成 `ttyS1,57600` 重新编译。
+
+## 4. 刷机（Breed）
+
+1. 进 Breed，环境变量确认 `gpio.customized.reset=8L`，否则按 reset 进不去 Breed。
+2. 备份当前 `firmware` 分区和 `art` 分区。
+3. 在 Breed 里写 `firmware` 分区，起始 `0x006c0000`。
+   - **绝对不要**写 `factory_boot`（`0x0-0x40000`）；
+   - 不要写 `kernel` 分区，它只有 4MB。
+4. 刷完重启，串口观察启动日志。
+
+## 5. 启动后必须检查
+
+```
+cat /proc/mtd          # 15 个分区，和原厂表一致
+dmesg | grep -i nand   # 不应再出现 "Failed to initialize nand chip"
+ls /dev/mtd*           # 应存在
+iw dev                 # wlan0/wlan1 或双频 PHY 出现
+cat /proc/mtd | grep art
+```
+
+再验证：改一个配置 → `reboot` → 配置仍在（overlay 落盘成功）。
+
+## 6. 已知限制 / 下一步
+
+- 这是**最小验证固件**，不带 LuCI，目的是先解决 NAND。
+- 如果启动日志仍报 NAND 初始化失败，把完整串口日志发我，我按日志补 DTS/ECC 或驱动补丁。
+- 最小系统通过后，再做第二阶段：加入 LuCI、完整软件包、正确的 sysupgrade 布局。
+- 别人提供的 eeprom 校准值不一定贴合你这台机器；如果有机会 dump 出你自己的 `art`，替换后重新编译即可。
