@@ -23,6 +23,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
 
     steps:
       - name: Checkout custom repo
@@ -47,13 +49,26 @@ jobs:
         uses: actions/cache@v4
         with:
           path: openwrt/.ccache
-          key: ${{ runner.os }}-immortalwrt-ccache-${{ inputs.source_branch }}
-          restore-keys: ${{ runner.os }}-immortalwrt-ccache-
+          key: ${{ runner.os }}-immortalwrt-ccache-${{ inputs.source_branch }}-${{ hashFiles('config/diffconfig.initramfs') }}
+          restore-keys: |
+            ${{ runner.os }}-immortalwrt-ccache-${{ inputs.source_branch }}-
+            ${{ runner.os }}-immortalwrt-ccache-
 
       - name: Clone ImmortalWrt
         run: |
           git clone --depth 1 -b "${{ inputs.source_branch }}" \
             https://github.com/immortalwrt/immortalwrt.git openwrt
+
+      - name: Cache toolchain / staging_dir
+        uses: actions/cache@v4
+        with:
+          path: |
+            openwrt/staging_dir
+            openwrt/build_dir/toolchain-*
+          key: ${{ runner.os }}-immortalwrt-staging-${{ inputs.source_branch }}-${{ hashFiles('config/diffconfig.initramfs') }}
+          restore-keys: |
+            ${{ runner.os }}-immortalwrt-staging-${{ inputs.source_branch }}-
+            ${{ runner.os }}-immortalwrt-staging-
 
       - name: Update feeds
         working-directory: openwrt
@@ -95,7 +110,11 @@ jobs:
         run: |
           set -o pipefail
           export CCACHE_DIR="$PWD/.ccache"
+          ccache -M 5G
+          ccache -z || true
           make -j$(nproc) 2>&1 | tee build.log
+          echo "--- ccache stats ---"
+          ccache -s || true
           echo "--- generated images ---"
           find bin/targets/ramips/mt7621 -maxdepth 2 -type f -printf '%P (%s bytes)\n' | sort
 
