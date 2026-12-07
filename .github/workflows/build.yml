@@ -113,7 +113,13 @@ jobs:
           export CCACHE_DIR="$PWD/.ccache"
           ccache -M 5G
           ccache -z || true
-          make -j$(nproc) 2>&1 | tee build.log
+          if ! make -j$(nproc) 2>&1 | tee build.log; then
+            echo "================ BUILD FAILED: ERROR SUMMARY ================"
+            grep -inE '(^|[^a-z])error:|Error [0-9]+|failed to build|No such file or directory|not found|undefined reference|Killed process|disk full' build.log | tail -80 || true
+            echo "================ LAST 60 LINES ================"
+            tail -60 build.log
+            exit 1
+          fi
           echo "--- ccache stats ---"
           ccache -s || true
           echo "--- generated images ---"
