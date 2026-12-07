@@ -25,7 +25,11 @@ scripts/verify.sh                    镜像校验
    - `wifi_mac_2g` / `wifi_mac_5g`：**强烈建议改成你自己机器的 MAC**。默认值是 eeprom 提供者那台机器的 MAC，直接用会冲突。
 5. 编译完成后在 Artifacts 下载 `wtc181-initramfs`。
 
+> 第一版最小镜像说明：LAN IP 是 `192.168.10.1`（不是 Breed 的 `192.168.1.1`），网线接 LAN1-LAN4；这一版**故意不含 LuCI**，所以没有 Web 管理页面。SSH 使用 dropbear，端口 22，用户 root。
+
 > 故障修复记录：首轮编译时 `Verify artifact` 报 `initramfs image not found`，根因是 `config/diffconfig.initramfs` 里的设备选择符号曾误写为 `CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_tplink_wtc181=y`，正确的符号是 `CONFIG_TARGET_ramips_mt7621_DEVICE_tplink_wtc181=y`。错误符号会被 `make defconfig` 静默忽略，导致没有选中 WTC181，也就不会生成镜像。现已修正，并在配置阶段提前检查，避免再次白编译。
+
+> 编译加速：之前 `.ccache` 缓存虽然存在，但配置里没有启用 `CONFIG_CCACHE=y`，所以 ccache 实际没工作。现已加入 `CONFIG_DEVEL=y` + `CONFIG_CCACHE=y` + `CONFIG_CCACHE_DIR=".ccache"`，并把 ccache 上限设为 5G；同时新增缓存 `openwrt/staging_dir` 和 `openwrt/build_dir/toolchain-*`，避免每次重新编译交叉工具链。首次缓存填充后，后续同分支同配置编译时间应显著缩短。工作流会在日志里打印 `ccache -s`，可确认命中率。
 
 ## 3. 关键实现说明
 
@@ -63,3 +67,5 @@ cat /proc/mtd | grep art
 - 如果启动日志仍报 NAND 初始化失败，把完整串口日志发我，我按日志补 DTS/ECC 或驱动补丁。
 - 最小系统通过后，再做第二阶段：加入 LuCI、完整软件包、正确的 sysupgrade 布局。
 - 别人提供的 eeprom 校准值不一定贴合你这台机器；如果有机会 dump 出你自己的 `art`，替换后重新编译即可。
+- 首轮实机验证发现：只选 `kmod-mt7915e` 不够，它还不会自动拉入固件文件，必须同时选 `kmod-mt7915-firmware`，否则报 `Direct firmware load for mediatek/mt7915_rom_patch.bin failed with error -2`，驱动 probe 失败（`error -12`）。已在最小配置里补上。
+- MT7915 DBDC 单卡双频：第二个 PHY 的路径是 `0000:02:00.0+1`，不是 `0000:02:01.0`；`files/etc/config/wireless` 已修正。

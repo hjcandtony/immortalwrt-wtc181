@@ -12,6 +12,9 @@ cd "$ROOT"
 rm -rf openwrt
 git clone --depth 1 -b "$BRANCH" https://github.com/immortalwrt/immortalwrt.git openwrt
 cd openwrt
+export CCACHE_DIR="$ROOT/openwrt/.ccache"
+ccache -M 5G
+ccache -z || true
 ./scripts/feeds update -a
 ./scripts/feeds install -a
 
@@ -33,4 +36,5 @@ if ! grep -q '^CONFIG_TARGET_ramips_mt7621_DEVICE_tplink_wtc181=y$' .config; the
   exit 1
 fi
 make -j"$(nproc)"
+ccache -s || true
 bash "$ROOT/scripts/verify.sh"
