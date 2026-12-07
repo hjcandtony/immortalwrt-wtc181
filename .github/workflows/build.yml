@@ -1,4 +1,4 @@
-name: Build WTC181 ImmortalWrt (staged)
+name: Build WTC181 ImmortalWrt (initramfs)
 
 on:
   workflow_dispatch:
@@ -19,15 +19,15 @@ on:
         default: '00:0C:43:26:59:97'
         type: string
 
-# Staged build: each stage is a separate step with its own log and a
-# VERBOSE (V=s) retry on failure, so the real error is always visible
-# and you know exactly which stage broke.
+# IMPORTANT: OpenWrt must be built as ONE `make` invocation.
+# The build has strict internal ordering (toolchain -> package/compile ->
+# package/install fills build_dir/.../root-ramips -> target/linux/install
+# packs that dir into initramfs/squashfs). The previous "staged" version
+# split these into separate make calls and skipped package/install, so
+# root-ramips was never created and target/linux/install failed with
+# "cannot stat source directory .../root-ramips". Do NOT re-split this.
 #
-# NOTE on speed: splitting does NOT reduce total compile time. It makes
-# failures show up immediately instead of after two hours. Speed comes
-# from the dl + ccache caches. The old staging_dir cache was removed
-# because restoring a half-built tree caused timestamp corruption and
-# actually made rebuilds SLOWER and fail at target/linux/install.
+# Speed comes from the dl + ccache caches below, NOT from splitting.
 
 jobs:
   build:
@@ -105,82 +105,21 @@ jobs:
           fi
           ccache -M 5G
           ccache -z || true
-          echo "================ CONFIGURATION ================"
-          echo "Kernel version target: ramips/mt7621"
-          echo "Image size limit: 32768k (firmware partition 0x2020000 = 32MB)"
-          echo "ccache dir: $CCACHE_DIR"
 
-      # ---------------- STAGED BUILD ----------------
-      # A helper function writes the stage log, and on failure dumps
-      # the error lines plus a full V=s retry of that exact stage.
-
-      - name: "Stage 1/5 - Toolchain"
+      - name: Build firmware
         working-directory: openwrt
         run: |
           set -o pipefail
-          echo "=== STAGE 1: toolchain/install ==="
-          if ! make -j$(nproc) toolchain/install 2>&1 | tee stage1.log; then
-            echo "### STAGE 1 FAILED ###"
-            grep -inE 'error:|Error [0-9]|No such file|not found' stage1.log | tail -60 || true
-            make -j1 V=s toolchain/install 2>&1 | tee stage1-verbose.log | tail -150 || true
-            exit 1
-          fi
-          echo "=== STAGE 1 OK ==="
-
-      - name: "Stage 2/5 - Kernel + DTB"
-        working-directory: openwrt
-        run: |
-          set -o pipefail
-          echo "=== STAGE 2: target/compile (kernel + DTB) ==="
-          if ! make -j$(nproc) target/compile 2>&1 | tee stage2.log; then
-            echo "### STAGE 2 FAILED ###"
-            grep -inE 'error:|Error [0-9]|No such file|not found|dtc|FATAL' stage2.log | tail -60 || true
-            make -j1 V=s target/compile 2>&1 | tee stage2-verbose.log | tail -150 || true
-            exit 1
-          fi
-          echo "=== STAGE 2 OK ==="
-
-      - name: "Stage 3/5 - Packages"
-        working-directory: openwrt
-        run: |
-          set -o pipefail
-          echo "=== STAGE 3: package/compile ==="
-          if ! make -j$(nproc) package/compile 2>&1 | tee stage3.log; then
-            echo "### STAGE 3 FAILED ###"
-            grep -inE 'error:|Error [0-9]|No such file|not found' stage3.log | tail -60 || true
-            make -j1 V=s package/compile 2>&1 | tee stage3-verbose.log | tail -150 || true
-            exit 1
-          fi
-          echo "=== STAGE 3 OK ==="
-
-      - name: "Stage 4/5 - Kernel image + initramfs (known failure point)"
-        working-directory: openwrt
-        run: |
-          set -o pipefail
-          echo "=== STAGE 4: target/linux/install ==="
-          if ! make -j$(nproc) target/linux/install 2>&1 | tee stage4.log; then
-            echo "### STAGE 4 FAILED - THIS IS THE KNOWN FAILURE POINT ###"
-            echo "--- error lines ---"
-            grep -inE 'error:|Error [0-9]|failed to build|No such file|not found|too big|exceed|IMAGE_SIZE' stage4.log | tail -80 || true
-            echo "--- last 60 lines ---"
-            tail -60 stage4.log
-            echo "--- VERBOSE RETRY (V=s) ---"
-            make -j1 V=s target/linux/install 2>&1 | tee stage4-verbose.log | tail -250 || true
-            echo "--- verbose error lines ---"
-            grep -inE 'error:|Error [0-9]|No such file|not found|too big|exceed|IMAGE_SIZE' stage4-verbose.log | tail -60 || true
-            exit 1
-          fi
-          echo "=== STAGE 4 OK ==="
-
-      - name: "Stage 5/5 - Assemble final image"
-        working-directory: openwrt
-        run: |
-          set -o pipefail
-          echo "=== STAGE 5: final make world ==="
-          if ! make -j$(nproc) 2>&1 | tee stage5.log; then
-            echo "### STAGE 5 FAILED ###"
-            grep -inE 'error:|Error [0-9]|failed to build|No such file|not found' stage5.log | tail -80 || true
-            make -j1 V=s 2>&1 | tee stage5-verbose.log | tail -200 || true
+          echo "=== Single make (required by OpenWrt build order) ==="
+          if ! make -j$(nproc) 2>&1 | tee build.log; then
+            echo "================ BUILD FAILED: ERROR SUMMARY ================"
+            grep -inE 'error:|Error [0-9]|failed to build|No such file|not found|too big|exceed|IMAGE_SIZE|cannot stat' build.log | tail -100 || true
+            echo "================ LAST 60 LINES ================"
+            tail -60 build.log
+            echo "================ VERBOSE RETRY (target/linux/install) ================"
+            make -j1 V=s target/linux/install 2>&1 | tee build-verbose.log | tail -250 || true
+            echo "================ VERBOSE ERROR LINES ================"
+            grep -inE 'error:|Error [0-9]|No such file|not found|too big|exceed|cannot stat' build-verbose.log | tail -60 || true
             exit 1
           fi
           echo "--- ccache stats ---"
@@ -225,5 +164,6 @@ jobs:
         with:
           name: build-logs
           path: |
-            openwrt/stage*.log
+            openwrt/build.log
+            openwrt/build-verbose.log
           if-no-files-found: ignore
