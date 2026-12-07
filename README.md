@@ -25,6 +25,8 @@ scripts/verify.sh                    镜像校验
    - `wifi_mac_2g` / `wifi_mac_5g`：**强烈建议改成你自己机器的 MAC**。默认值是 eeprom 提供者那台机器的 MAC，直接用会冲突。
 5. 编译完成后在 Artifacts 下载 `wtc181-initramfs`。
 
+> 故障修复记录：首轮编译时 `Verify artifact` 报 `initramfs image not found`，根因是 `config/diffconfig.initramfs` 里的设备选择符号曾误写为 `CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_tplink_wtc181=y`，正确的符号是 `CONFIG_TARGET_ramips_mt7621_DEVICE_tplink_wtc181=y`。错误符号会被 `make defconfig` 静默忽略，导致没有选中 WTC181，也就不会生成镜像。现已修正，并在配置阶段提前检查，避免再次白编译。
+
 ## 3. 关键实现说明
 
 - **DTS 分区**：完全照抄你原厂 `/proc/mtd` 的 15 个分区，`firmware` 在 `0x6c0000`，`rootfs_data` 大小 `0x1580000`。没有启用 EX220 的 `mediatek,nmbm`，因为原厂日志是 RedBoot 分区表 + factory BBT，不是 NMBM。

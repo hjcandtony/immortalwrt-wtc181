@@ -1,0 +1,13 @@
+config system
+	option hostname 'WTC181'
+	option timezone 'Asia/Shanghai'
+	option zonename 'Asia/Shanghai'
+	option ttylogin '0'
+	option log_size '64'
+	option urandom_seed '0'
+
+config timeserver 'ntp'
+	option enabled '1'
+	option enable_server '0'
+	list server 'ntp.aliyun.com'
+	list server 'time.google.com'
