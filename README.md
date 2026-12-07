@@ -33,6 +33,8 @@ scripts/verify.sh                    镜像校验
 
 > 故障修复记录（克隆失败）：第一次加入 toolchain 缓存后，`Clone ImmortalWrt` 报 `fatal: destination path 'openwrt' already exists and is not an empty directory`。根因是 `actions/cache` 在 clone 之前恢复 `openwrt/staging_dir` 时提前创建了 `openwrt/` 目录。现已把 `Clone ImmortalWrt` 移到所有缓存步骤之前，并在 clone 前加 `rm -rf openwrt` 兜底。
 
+> 分阶段编译（当前工作流）：为定位 `target/linux install` 失败，构建拆成 5 个独立阶段（toolchain → kernel+DTB → packages → kernel image/initramfs → 最终整合）。每阶段单独日志，失败立即用 `V=s` 详细重试并把真实错误打出来，不用再等两小时才看到 `ERROR: target/linux failed to build` 这种无信息量的总结行。注意：拆分**不减少总编译时间**，只加快定位；加速靠 `dl` + `ccache` 缓存。**已移除 `staging_dir` 缓存**——恢复半个构建树会造成时间戳错乱，第二次构建反而从 1h39m 变成 2h9m，且可能是 install 阶段失败的元凶。
+
 ## 3. 关键实现说明
 
 - **DTS 分区**：完全照抄你原厂 `/proc/mtd` 的 15 个分区，`firmware` 在 `0x6c0000`，`rootfs_data` 大小 `0x1580000`。没有启用 EX220 的 `mediatek,nmbm`，因为原厂日志是 RedBoot 分区表 + factory BBT，不是 NMBM。
