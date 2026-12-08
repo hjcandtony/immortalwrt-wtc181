@@ -1,4 +1,4 @@
-name: Build WTC181 ImmortalWrt (initramfs)
+name: Build WTC181 ImmortalWrt (sysupgrade + LuCI)
 
 on:
   workflow_dispatch:
@@ -19,18 +19,15 @@ on:
         default: '00:0C:43:26:59:97'
         type: string
 
-# BACK TO BASELINE (the configuration that built successfully the first time).
-# Failure history:
-#  - 1st build (NO ccache, NO caches): SUCCESS, image flashed and booted.
-#  - after adding ccache + staging_dir/dl caches: repeated failures at
-#    target/linux/install, first "root-ramips missing" (caused by the staged
-#    split), then "vmlinux missing" (ccache cache pollution / disk pressure).
-# Fixes in this file:
-#  - single `make` only (OpenWrt build order is strictly sequential)
-#  - NO ccache, NO staging_dir cache (both corrupted the build tree)
-#  - dl cache kept (source tarballs only, cannot corrupt a build)
-#  - free disk before building, print disk/mem, and on failure do a full
-#    -j1 V=s incremental retry so the real error is always visible.
+# This build produces a PRODUCTION sysupgrade firmware:
+#  - squashfs root + persistent jffs2 overlay (config survives reboot)
+#  - LuCI web UI on 192.168.10.1
+#  - classic uImage(kernel)+squashfs layout that Breed can boot from 0x6c0000
+# Keep the previously working initramfs .bin as a recovery image; flash it
+# from Breed if this build ever fails to boot.
+#
+# Build settings are the known-good baseline: single `make`, NO ccache,
+# NO staging_dir cache. Only the `dl` cache is kept (source tarballs only).
 
 jobs:
   build:
@@ -95,16 +92,24 @@ jobs:
                openwrt/files/etc/config/wireless
           sed -i "s/__WIFI_MAC_5G__/${{ inputs.wifi_mac_5g }}/" \
                openwrt/files/etc/config/wireless
-          cp config/diffconfig.initramfs openwrt/.config
+          cp config/diffconfig.sysupgrade openwrt/.config
 
       - name: Generate config
         working-directory: openwrt
         run: |
           make defconfig
-          echo "--- selected target/device ---"
-          grep -E 'CONFIG_TARGET_ramips_mt7621|CONFIG_TARGET_ramips_mt7621_DEVICE_.*tplink_wtc181|CONFIG_TARGET_ROOTFS_INITRAMFS' .config || true
+          echo "--- selected target/device/rootfs ---"
+          grep -E 'CONFIG_TARGET_ramips_mt7621|CONFIG_TARGET_ramips_mt7621_DEVICE_.*tplink_wtc181|CONFIG_TARGET_ROOTFS_' .config || true
           if ! grep -q '^CONFIG_TARGET_ramips_mt7621_DEVICE_tplink_wtc181=y$' .config; then
             echo "ERROR: WTC181 device was not selected after make defconfig"
+            exit 1
+          fi
+          if grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config; then
+            echo "ERROR: INITRAMFS is still on - this must be a sysupgrade build"
+            exit 1
+          fi
+          if ! grep -q '^CONFIG_PACKAGE_luci=y$' .config; then
+            echo "ERROR: LuCI was not selected"
             exit 1
           fi
           echo "--- resources at build start ---"
@@ -124,9 +129,6 @@ jobs:
             echo "================ DISK / MEMORY ================"
             df -h .
             free -h
-            echo "================ KERNEL ARTIFACT CHECK ================"
-            find build_dir/target-mipsel_24kc_musl/linux-ramips_mt7621 -maxdepth 2 \
-                 -name 'vmlinux*' -printf '%p (%s bytes)\n' 2>/dev/null | head -20 || true
             echo "================ VERBOSE INCREMENTAL RETRY (-j1 V=s) ================"
             make -j1 V=s 2>&1 | tee build-verbose.log | tail -250 || true
             echo "================ RETRY ERROR LINES ================"
@@ -143,11 +145,10 @@ jobs:
           echo "--- files in output dir ---"
           find openwrt/bin/targets/ramips/mt7621 -maxdepth 2 -type f -printf '%P (%s bytes)\n' | sort
           IMG=$(find openwrt/bin/targets/ramips/mt7621 -type f \
-                \( -name '*tplink_wtc181*initramfs-kernel.bin' \
-                   -o -name '*tplink_wtc181*initramfs*.bin' \) -print -quit)
+                -name '*tplink_wtc181*sysupgrade.bin' -print -quit)
           if [ -z "$IMG" ]; then
-            echo "ERROR: initramfs image not found"
-            grep -E 'CONFIG_TARGET_ramips_mt7621_DEVICE_|CONFIG_TARGET_ROOTFS_INITRAMFS' openwrt/.config || true
+            echo "ERROR: sysupgrade image not found"
+            grep -E 'CONFIG_TARGET_ramips_mt7621_DEVICE_|CONFIG_TARGET_ROOTFS_' openwrt/.config || true
             exit 1
           fi
           MAGIC=$(xxd -p -l 4 "$IMG")
@@ -155,15 +156,20 @@ jobs:
             echo "ERROR: not a uImage (magic=$MAGIC)"
             exit 1
           fi
+          SZ=$(stat -c %s "$IMG")
+          if [ "$SZ" -lt 4000000 ]; then
+            echo "ERROR: image suspiciously small ($SZ bytes), LuCI likely missing"
+            exit 1
+          fi
           echo "image=$IMG" >> "$GITHUB_OUTPUT"
-          echo "size=$(stat -c %s "$IMG")" >> "$GITHUB_OUTPUT"
+          echo "size=$SZ" >> "$GITHUB_OUTPUT"
           echo "md5=$(md5sum "$IMG" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "Verified: $IMG"
+          echo "Verified: $IMG ($SZ bytes)"
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
-          name: wtc181-initramfs
+          name: wtc181-sysupgrade-luci
           path: ${{ steps.verify.outputs.image }}
           if-no-files-found: error
 
