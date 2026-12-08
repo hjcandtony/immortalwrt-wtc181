@@ -27,10 +27,10 @@ scripts/verify.sh                    镜像校验
 
 ## 3. 为什么要改分区表和镜像格式（本次核心）
 
-旧 initramfs 能从 `0x6c0000` 启动，但根在 tmpfs，**重启必丢配置，也没有 Web**。要做持久化正式固件，必须满足两点：
+旧 initramfs 根在 tmpfs，**重启必丢配置，也没有 Web**。要做持久化正式固件，必须满足两点：
 
-1. **单一 firmware 分区**：旧 DTS 把原厂双系统的 `kernel`/`rootfs`/`rootfs_data` 和 `firmware` 重叠定义，内核 mtdsplit 无法可靠拆出 overlay。现改为在 `0x6c0000` 只留一个 `firmware` 分区并标 `denx,uimage`，内核启动时用 uImage 头 + squashfs magic 自动拆成 `kernel`/`rootfs`/`rootfs_data`，最后一个作为 jffs2 overlay 承载 `/etc/config`。
-2. **经典镜像格式**：ImmortalWrt `Device/nand` 默认产出 FIT+UBI 的 `sysupgrade-tar`，Breed 无法 bootm。现改为 `append-kernel | append-rootfs | pad-rootfs`，产出裸的 uImage+squashfs，Breed 照旧从 `0x6c0000` bootm。
+1. **firmware 分区对齐 Breed 的实际地址 `0x200000`**：`breed-mt7621-r3g` 固件更新固定把镜像写到 `0x200000`，并从这里 bootm（实机 dump 证实 uImage 在 `0x200000`，`0x6c0000` 是垃圾）。旧版第一次刷正式固件时，DTS 把 firmware 写在 `0x6c0000`，导致 `mtdsplit_uimage: no uImage found in "firmware"` + 内核缺 `root=` → `VFS: Cannot open root device` → 反复重启。现把 firmware 分区改到 `0x200000`（标 `denx,uimage`），删掉与它重叠的原厂 art/config/normal_boot 等分区；内核 mtdsplit 保留 `firmware`(mtd1) 作为父分区，并在 RAM 中追加 `kernel`(mtd2)、`rootfs`(mtd3)、`rootfs_data`(mtd4)，不额外占用 flash，`root=/dev/mtdblock3`，rootfs 内的 jffs2 overlay 承载 `/etc/config`。因 art 被固件覆盖，MAC 已内联到 gmac0，eeprom 内联到 wifi 节点。
+2. **经典镜像格式**：ImmortalWrt `Device/nand` 默认产出 FIT+UBI 的 `sysupgrade-tar`，Breed 无法 bootm。现改为 `append-kernel | append-rootfs | pad-rootfs`，产出裸的 uImage+squashfs，Breed 从 `0x200000` bootm。
 
 ## 4. 关键实现
 
@@ -44,18 +44,17 @@ scripts/verify.sh                    镜像校验
 ## 5. 刷机（Breed）
 
 1. 进 Breed，确认 `gpio.customized.reset=8L`。
-2. **备份当前 `firmware` 和 `art` 分区**；并保留一份上次能用的 initramfs `.bin` 作救砖镜像。
-3. Breed 里刷 `firmware` 分区，起始 `0x006c0000`，写入本次的 sysupgrade.bin。
-   - **绝对不要**写 `factory_boot`（`0x0-0x40000`）；
-   - 不要写 `kernel` 分区（它是旧布局的子分区，本次已由 firmware 内的 mtdsplit 接管）。
-4. 刷完重启，串口观察（115200）。
+2. 保留一份上次能用的 initramfs `.bin` 作救砖镜像。
+3. **在 Breed Web 界面用默认的"固件更新"直接刷**（它固定写到 `0x200000` 并从那里启动，与本次 DTS 一致）；不要用编程器方式指定 `0x6c0000`。
+   - **绝对不要**写 `factory_boot`（`0x0-0x40000`）或执行"恢复出厂/清空 NAND"，否则 Breed 会被擦掉。
+4. 刷完重启，串口观察（115200）。若看到 `mtdsplit` 成功且不再有 `VFS: Cannot open root device`，即成功。
 
-> 救砖：若新固件无法启动， reboot 进 Breed，把保留的 initramfs `.bin` 刷回 `firmware` 分区即可恢复（旧 initramfs 已知可用）。
+> 救砖：若新固件无法启动，reboot 进 Breed，用同样的"固件更新"把保留的 initramfs `.bin` 刷回即可恢复。Breed 在 `factory_boot`，只要不写它，机器永远不会真砖。
 
 ## 6. 启动后验证
 
 ```
-cat /proc/mtd                                  # 应只剩单一 firmware 分区（内核动态拆出 kernel/rootfs/rootfs_data）
+cat /proc/mtd                                  # 静态表只有 factory_boot + firmware；动态项 firmware/kernel/rootfs/rootfs_data 属正常
 dmesg | grep -i eeprom                         # 应无输出
 iw dev                                         # phy0 2.4G ch1 / phy1 5G ch36
 ip addr show br-lan                            # 192.168.10.1

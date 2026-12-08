@@ -3,9 +3,11 @@
  * TP-Link WTC181 / WUC181
  * MT7621DAT + MT7915DAN/MT7905DAN + MT7975DN, 128 MB NAND, 128 MB DDR3
  *
- * Partition table copied from the vendor firmware /proc/mtd of the
- * user's own device. Do not use NMBM here: the vendor log shows a
- * RedBoot partition table plus factory BBT, not "NMBM attached".
+ * Simplified OpenWrt/Breed partition table for WTC181.
+ * Keep Breed untouched in factory_boot and expose one firmware MTD
+ * partition from the Breed firmware offset to the end of flash.
+ * Do not use NMBM here: the vendor log shows a fixed partition table
+ * plus factory BBT, not "NMBM attached".
  */
 
 #include "mt7621.dtsi"
@@ -27,7 +29,13 @@
 	};
 
 	chosen {
-		bootargs = "console=ttyS0,115200";
+		/*
+		 * Breed writes the firmware to 0x200000 and boots the uImage
+		 * there. The static firmware partition stays as firmware(mtd1);
+		 * mtdsplit adds kernel(mtd2), rootfs(mtd3) and rootfs_data(mtd4).
+		 * The rootfs squashfs plus jffs2 overlay is /dev/mtdblock3.
+		 */
+		bootargs = "console=ttyS0,115200 root=/dev/mtdblock3 rootfstype=squashfs,jffs2";
 	};
 
 	keys {
@@ -112,69 +120,21 @@
 			read-only;
 		};
 
-		partition@140000 {
-			label = "factory_info";
-			reg = <0x140000 0x020000>;
-			read-only;
-		};
-
-		partition@260000 {
-			label = "art";
-			reg = <0x260000 0x020000>;
-			read-only;
-
-			nvmem-layout {
-				compatible = "fixed-layout";
-				#address-cells = <1>;
-				#size-cells = <1>;
-
-				macaddr_art_4: macaddr@4 {
-					compatible = "mac-base";
-					reg = <0x4 0x6>;
-					#nvmem-cell-cells = <1>;
-				};
-
-				macaddr_art_a: macaddr@a {
-					compatible = "mac-base";
-					reg = <0xa 0x6>;
-					#nvmem-cell-cells = <1>;
-				};
-			};
-		};
-
-		partition@380000 {
-			label = "config";
-			reg = <0x380000 0x200000>;
-		};
-
-		partition@580000 {
-			label = "normal_boot";
-			reg = <0x580000 0x020000>;
-		};
-
 		/*
-		 * Single writable firmware slot at 0x6c0000 (where Breed boots
-		 * from). At runtime the kernel's mtdsplit uses the denx,uimage
-		 * marker + squashfs magic to split this into kernel / rootfs /
-		 * rootfs_data. rootfs_data becomes the jffs2 overlay that keeps
-		 * /etc/config (and therefore all LuCI/WiFi changes) across
-		 * reboots. The overlapping vendor kernel/rootfs/backup
-		 * partitions are intentionally removed so mtdsplit can work.
+		 * breed-mt7621-r3g writes and boots the firmware at 0x200000.
+		 * The vendor art/config/normal_boot partitions live inside this
+		 * range, so they must NOT be declared here or they would overlap
+		 * the firmware partition. WiFi EEPROM is inlined in the wifi node
+		 * and the LAN MAC is inlined in gmac0, so no nvmem partition is
+		 * needed. The kernel's mtdsplit (denx,uimage) keeps firmware as
+		 * the parent partition and adds kernel(mtd2), rootfs(mtd3) and
+		 * rootfs_data(mtd4) in RAM; no extra flash space is consumed.
+		 * The jffs2 overlay inside rootfs keeps config across reboots.
 		 */
-		partition@4000000 {
-			label = "boot_flag";
-			reg = <0x4000000 0x020000>;
-		};
-
-		partition@4580000 {
-			label = "normal_boot_bak";
-			reg = <0x4580000 0x020000>;
-		};
-
-		partition@6c0000 {
+		partition@200000 {
 			compatible = "denx,uimage";
 			label = "firmware";
-			reg = <0x6c0000 0x2020000>;
+			reg = <0x200000 0x7e00000>;
 		};
 	};
 };
@@ -432,8 +392,7 @@
 };
 
 &gmac0 {
-	nvmem-cells = <&macaddr_art_4 1>;
-	nvmem-cell-names = "mac-address";
+	mac-address = [00 0c 43 26 46 79];
 };
 
 &switch0 {

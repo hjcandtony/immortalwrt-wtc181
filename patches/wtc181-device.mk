@@ -1,14 +1,15 @@
 # Appended to target/linux/ramips/image/mt7621.mk by the workflow
 # when upstream does not already define tplink_wtc181.
 #
-# WTC181's vendor bootloader / Breed boots a plain uImage from the
-# firmware partition at 0x6c0000. We therefore build a classic
-# uImage(kernel) + squashfs(rootfs) raw firmware (NOT the FIT+UBI
-# sysupgrade-tar that Device/nand uses by default): Breed can flash
-# this raw binary, and the kernel's mtdsplit splits the single
-# "firmware" partition (marked denx,uimage in the DTS) into
-# kernel / rootfs / rootfs_data, the last becoming the persistent
-# jffs2 overlay that keeps LuCI/WiFi config across reboots.
+# breed-mt7621-r3g writes and boots the firmware at 0x200000 (NOT the
+# vendor WTC181 0x6c0000). We build a classic uImage(kernel) + squashfs
+# (rootfs) raw firmware (NOT the FIT+UBI sysupgrade-tar that Device/nand
+# uses by default): Breed flashes this raw binary at 0x200000, and the
+# kernel's mtdsplit keeps the single "firmware" partition (marked
+# denx,uimage in the DTS, starting at 0x200000) as the parent and adds
+# kernel(mtd2), rootfs(mtd3) and rootfs_data(mtd4) in RAM only.
+# bootargs uses root=/dev/mtdblock3; the jffs2 overlay inside rootfs
+# keeps LuCI/WiFi config across reboots.
 
 define Device/tplink_wtc181
   $(Device/nand)
