@@ -27,7 +27,7 @@
 	};
 
 	chosen {
-		bootargs = "console=ttyS0,57600";
+		bootargs = "console=ttyS0,115200";
 	};
 
 	keys {
@@ -132,15 +132,15 @@
 					reg = <0x0 0xe00>;
 				};
 
-				macaddr_art_8: macaddr@8 {
+				macaddr_art_4: macaddr@4 {
 					compatible = "mac-base";
-					reg = <0x8 0x6>;
+					reg = <0x4 0x6>;
 					#nvmem-cell-cells = <1>;
 				};
 
-				macaddr_art_18: macaddr@18 {
+				macaddr_art_a: macaddr@a {
 					compatible = "mac-base";
-					reg = <0x18 0x6>;
+					reg = <0xa 0x6>;
 					#nvmem-cell-cells = <1>;
 				};
 			};
@@ -216,29 +216,30 @@
 	wifi@0,0 {
 		compatible = "mediatek,mt76";
 		reg = <0x0000 0 0 0 0>;
-		nvmem-cells = <&eeprom_art>;
-		nvmem-cell-names = "eeprom";
 		mediatek,disable-radar-background;
+
+		/* EEPROM is supplied as /lib/firmware/mediatek/mt7915_eeprom_dbdc.bin.
+		 * The vendor art partition on this unit does not contain a valid
+		 * mt7915 EEPROM, so do not point an nvmem cell at it: the driver
+		 * would read garbage, fail validation and fall back to default
+		 * calibration instead of loading the firmware file.
+		 */
 
 		#address-cells = <1>;
 		#size-cells = <0>;
 
 		band@0 {
 			reg = <0>;
-			nvmem-cells = <&macaddr_art_8 0>;
-			nvmem-cell-names = "mac-address";
 		};
 
 		band@1 {
 			reg = <1>;
-			nvmem-cells = <&macaddr_art_18 0>;
-			nvmem-cell-names = "mac-address";
 		};
 	};
 };
 
 &gmac0 {
-	nvmem-cells = <&macaddr_art_8 1>;
+	nvmem-cells = <&macaddr_art_4 1>;
 	nvmem-cell-names = "mac-address";
 };
 
