@@ -41,8 +41,11 @@ scripts/verify.sh                    镜像校验
 - **按键**：reset=GPIO8、WPS=GPIO6（低有效）。
 - **LED**：power=4、usb=13、wan-orange=14、lan=15、wifi5g=16、wifi2g=18、wan-green=45。若某个灯不亮或对应错误，需真机逐灯实测后改 DTS。
 - **LAN/WAN**：`switch0` port0-3 = lan1-4，port4 = wan；如果实际 WAN 口不对，交换 `port@4` 标签即可。
-- **eeprom**：你已经把 eeprom 写进 `art` 分区。DTS 里用 `nvmem-cells` 从 `art` 偏移 0 读 3584 字节；同时 hotplug 脚本会在驱动找不到文件时从 `/dev/mtd2` 复制一份到 `/lib/firmware/mediatek/`，双保险。
-- **串口**：`console=ttyS0,57600`。若串口无输出，改成 `ttyS1,57600` 重新编译。
+- **eeprom**：实机验证这台机器的 `art` 分区开头是随机数据，不是有效 eeprom，所以**不要**用 nvmem 指向它。正确做法有双保险：
+  1. DTS 里通过 `mediatek,eeprom-data` 把 3584 字节 eeprom **直接内联**到 wifi 节点，驱动第一步就能读到，不打印 `eeprom load fail` warning。数据是 `files/lib/firmware/mediatek/mt7915_eeprom_dbdc.bin` 的逐字节拷贝（MD5 `c7b8a6c4c3b8276562394be5b5619b70`）。
+  2. 同一份文件也打包进 `/lib/firmware/mediatek/`，作为驱动 fallback 路径的备份。
+  3. `hotplug.d/firmware/11-mt76-caldata` 已改成 no-op，禁止再从 `/dev/mtd2` 复制垃圾数据覆盖正确文件。
+- **串口**：`console=ttyS0,115200`（Breed 也是 115200，已统一）。
 
 ## 4. 刷机（Breed）
 
