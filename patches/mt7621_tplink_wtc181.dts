@@ -152,24 +152,18 @@
 			reg = <0x580000 0x020000>;
 		};
 
-		partition@7c0000 {
-			label = "kernel";
-			reg = <0x7c0000 0x400000>;
-		};
-
-		partition@fc0000 {
-			label = "rootfs";
-			reg = <0xfc0000 0x600000>;
-		};
-
-		partition@6a00000 {
-			label = "rootfs_data";
-			reg = <0x6a00000 0x1580000>;
-		};
-
-		partition@6c0000 {
-			label = "firmware";
-			reg = <0x6c0000 0x2020000>;
+		/*
+		 * Single writable firmware slot at 0x6c0000 (where Breed boots
+		 * from). At runtime the kernel's mtdsplit uses the denx,uimage
+		 * marker + squashfs magic to split this into kernel / rootfs /
+		 * rootfs_data. rootfs_data becomes the jffs2 overlay that keeps
+		 * /etc/config (and therefore all LuCI/WiFi changes) across
+		 * reboots. The overlapping vendor kernel/rootfs/backup
+		 * partitions are intentionally removed so mtdsplit can work.
+		 */
+		partition@4000000 {
+			label = "boot_flag";
+			reg = <0x4000000 0x020000>;
 		};
 
 		partition@4580000 {
@@ -177,29 +171,10 @@
 			reg = <0x4580000 0x020000>;
 		};
 
-		partition@47c0000 {
-			label = "kernel_bak";
-			reg = <0x47c0000 0x400000>;
-		};
-
-		partition@4fc0000 {
-			label = "rootfs_bak";
-			reg = <0x4fc0000 0x600000>;
-		};
-
-		rootfs_data_bak@6a00000 {
-			label = "rootfs_data_bak";
-			reg = <0x6a00000 0x1580000>;
-		};
-
-		partition@46c0000 {
-			label = "firmware_bak";
-			reg = <0x46c0000 0x2020000>;
-		};
-
-		partition@4000000 {
-			label = "boot_flag";
-			reg = <0x4000000 0x020000>;
+		partition@6c0000 {
+			compatible = "denx,uimage";
+			label = "firmware";
+			reg = <0x6c0000 0x2020000>;
 		};
 	};
 };
