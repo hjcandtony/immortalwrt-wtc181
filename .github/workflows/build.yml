@@ -22,7 +22,7 @@ on:
 # This build produces a PRODUCTION sysupgrade firmware:
 #  - squashfs root + persistent jffs2 overlay (config survives reboot)
 #  - LuCI web UI on 192.168.10.1
-#  - classic uImage(kernel)+squashfs layout that Breed can boot from 0x6c0000
+#  - classic uImage(kernel)+squashfs layout that Breed boots from 0x200000
 # Keep the previously working initramfs .bin as a recovery image; flash it
 # from Breed if this build ever fails to boot.
 #
