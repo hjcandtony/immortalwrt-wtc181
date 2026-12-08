@@ -10,7 +10,7 @@ patches/mt7621_tplink_wtc181.dts     WTC181 DTS（重构后的单 firmware 分�
 patches/wtc181-device.mk             设备定义（经典 uImage+squashfs 镜像，工作流按需追加）
 config/diffconfig.sysupgrade         正式固件编译配置（LuCI + 驱动）
 config/diffconfig.initramfs          旧的最小 initramfs 配置（仅作救砖备选，勿用于本次）
-files/etc/config/*                   网络/WiFi 配置
+files/etc/config/*                   网络/WiFi/LuCI 中文与 Argon 默认配置
 files/lib/firmware/mediatek/mt7915_eeprom_dbdc.bin   正确 eeprom（MD5 c7b8a6c4…）
 files/etc/hotplug.d/firmware/11-mt76-caldata         no-op，禁止覆盖 eeprom
 scripts/build_local.sh               本地一键编译（可选）
@@ -36,8 +36,10 @@ scripts/verify.sh                    镜像校验
 
 - **串口**：`console=ttyS0,115200`（Breed 与内核已统一）。
 - **按键**：reset=GPIO8、WPS=GPIO6（低有效）。Breed 环境变量 `gpio.customized.reset=8L`。
-- **LED**：power=4、usb=13、wan-orange=14、lan=15、wifi5g=16(phy1tpt)、wifi2g=18(phy0tpt)、wan-green=45。
-- **LAN/WAN**：`switch0` port0-3 = lan1-4，port4 = wan；LAN IP `192.168.10.1`。
+- **LED**：power=GPIO4 常亮；wan-orange=GPIO14 与 wan-green=GPIO45 跟随 WAN 口 link；lan=GPIO15 跟随 LAN1 link；wifi5g=GPIO16(phy1tpt)、wifi2g=GPIO18(phy0tpt)。USB LED 已删除。
+- **LAN/WAN**：按原厂 DTB 修正端口映射：`switch0` port0 = WAN，port1/2/3 = LAN1/LAN2/LAN3，port4 未引出并禁用；br-lan 只桥接 lan1-lan3，WAN 使用 `wan` 接口 DHCP；LAN IP `192.168.10.1`。
+- **中文/主题**：预装 `luci-i18n-base-zh-cn`、`luci-i18n-firewall-zh-cn`、`luci-i18n-argon-config-zh-cn` 与 `luci-theme-argon`，默认语言 `zh_cn`，默认主题 `/luci-static/argon`；bootstrap 主题保留作回退。
+- **USB**：已删除全部 USB 内核模块和 USB LED，这台机器没有 USB 口。
 - **eeprom**：这台机器 `art` 分区开头是随机数据，不能用 nvmem 指向。已把 3584 字节正确 eeprom 通过 `mediatek,eeprom-data` 内联进 DTS wifi 节点，驱动第一步即成功、不打印 `eeprom load fail`；同文件也打包到 `/lib/firmware/mediatek/` 作备份；hotplug 脚本已改成 no-op。
 - **WiFi DBDC**：第二个 PHY 路径是 `0000:02:00.0+1`，用完整 PCIe 路径避免 netifd 生成重复的 radio2/radio3。
 
@@ -57,7 +59,9 @@ scripts/verify.sh                    镜像校验
 cat /proc/mtd                                  # 静态表只有 factory_boot + firmware；动态项 firmware/kernel/rootfs/rootfs_data 属正常
 dmesg | grep -i eeprom                         # 应无输出
 iw dev                                         # phy0 2.4G ch1 / phy1 5G ch36
+ip -br link show type vlan                    # 应看到 wan 与 lan1-lan3，无 lan4
 ip addr show br-lan                            # 192.168.10.1
+cat /sys/class/leds/green:power/brightness     # 应为 1
 ```
 
 Web：浏览器打开 `http://192.168.10.1`，默认无密码，登录后先设 root 密码。

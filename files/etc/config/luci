@@ -1,0 +1,6 @@
+config core 'main'
+	option lang 'zh_cn'
+	option mediaurlbase '/luci-static/argon'
+	option resourcebase '/luci-static/resources'
+	option ubuspath '/ubus/'
+	option pollinterval '5'
