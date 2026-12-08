@@ -112,6 +112,17 @@ jobs:
             echo "ERROR: LuCI was not selected"
             exit 1
           fi
+          for sym in CONFIG_PACKAGE_luci-theme-argon CONFIG_PACKAGE_luci-i18n-base-zh-cn CONFIG_PACKAGE_luci-i18n-firewall-zh-cn CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn; do
+            if ! grep -q "^${sym}=y$" .config; then
+              echo "ERROR: missing ${sym} after make defconfig"
+              exit 1
+            fi
+          done
+          if grep -Eq '^CONFIG_PACKAGE_(kmod-usb-core|kmod-usb2|kmod-usb3|kmod-usb-common|kmod-usb-ehci|kmod-usb-xhci-hcd|kmod-usb-xhci-mtk|kmod-phy-mtk-tphy)=y$' .config; then
+            echo "ERROR: USB kernel package still enabled; WTC181 has no USB port"
+            grep -E '^CONFIG_PACKAGE_(kmod-usb|kmod-phy-mtk-tphy)' .config || true
+            exit 1
+          fi
           echo "--- resources at build start ---"
           df -h .
           free -h
