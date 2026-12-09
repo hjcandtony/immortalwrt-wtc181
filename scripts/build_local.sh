@@ -40,6 +40,12 @@ fi
 if ! grep -q 'define Device/tplink_wtc181' target/linux/ramips/image/mt7621.mk; then
   cat "$ROOT/patches/wtc181-device.mk" >> target/linux/ramips/image/mt7621.mk
 fi
+# wtc181 must go through nand_do_upgrade so the sysupgrade-tar image works
+# from inside the running system. CI_* defaults (kernel/ubi/rootfs) match DTS.
+cp "$ROOT/patches/platform.sh" \
+   package/base-files/files/lib/upgrade/platform.sh
+grep -q 'tplink,wtc181' package/base-files/files/lib/upgrade/platform.sh \
+  || { echo "ERROR: platform.sh patch missing wtc181"; exit 1; }
 cp -r "$ROOT/files/." files/
 chmod +x files/etc/hotplug.d/firmware/11-mt76-caldata
 chmod +x files/etc/uci-defaults/99-vpn-default-off 2>/dev/null || true
@@ -48,6 +54,16 @@ chmod +x files/etc/init.d/wtc181-netled 2>/dev/null || true
 chmod +x files/usr/bin/wtc181-netled 2>/dev/null || true
 sed -i "s/__WIFI_MAC_2G__/$MAC2G/" files/etc/config/wireless
 sed -i "s/__WIFI_MAC_5G__/$MAC5G/" files/etc/config/wireless
+# WiFi 6 guard (BUILD-TIME ONLY): refuse to build if defaults are not HE.
+# Runtime config is never touched, so user-chosen modes are preserved.
+grep -q "option htmode 'HE20'" files/etc/config/wireless || { echo "ERROR: 2.4G default must be HE20 (WiFi 6)"; exit 1; }
+grep -q "option htmode 'HE80'" files/etc/config/wireless || { echo "ERROR: 5G default must be HE80 (WiFi 6)"; exit 1; }
+# MT76 reads MAC from inline EEPROM, ignoring wifi-device macaddr; patch it too
+MAC2G_HEX=$(echo "$MAC2G" | tr ':' ' ' | tr 'A-Z' 'a-z')
+MAC5G_HEX=$(echo "$MAC5G" | tr ':' ' ' | tr 'A-Z' 'a-z')
+DTS=target/linux/ramips/dts/mt7621_tplink_wtc181.dts
+sed -i "s/00 0c 43 26 46 78 00 0c 43 26 59 97/$MAC2G_HEX $MAC5G_HEX/" "$DTS"
+grep -q "$MAC2G_HEX" "$DTS" || { echo "ERROR: eeprom MAC patch failed"; exit 1; }
 cp "$ROOT/config/$CFG" .config
 
 make defconfig

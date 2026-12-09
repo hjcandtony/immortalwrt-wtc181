@@ -25,6 +25,16 @@
 # UBIFS rootfs => autoresize=1, no separate rootfs_data volume). The
 # writable overlay lives inside UBIFS itself, so config persists.
 
+# Two images are produced (fix10):
+#   *-breed.bin        : raw [uImage kernel 4M][UBI] for Breed Web "firmware
+#                        update" (writes at 0x200000, boots from there).
+#                        Overwrites config; used for rescue / first flash.
+#   *-sysupgrade.bin   : standard OpenWrt sysupgrade-tar + metadata, flashed
+#                        from INSIDE the running system (LuCI or sysupgrade).
+#                        Its UBIFS root is written into the existing rootfs
+#                        volume and /etc/config is preserved.
+# Both share the same DTS/KERNEL/UBI parameters so they are interchangeable.
+
 define Device/tplink_wtc181
   $(Device/nand)
   $(Device/dsa-migration)
@@ -38,6 +48,8 @@ define Device/tplink_wtc181
   PAGESIZE := 2048
   BLOCKSIZE := 128k
   MKUBIFS_OPTS := -m 2048 -e 124KiB -c 1024
-  IMAGE/sysupgrade.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | check-size
+  IMAGES := breed.bin sysupgrade.bin
+  IMAGE/breed.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | check-size
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 endef
 TARGET_DEVICES += tplink_wtc181

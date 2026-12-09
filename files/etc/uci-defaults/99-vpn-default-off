@@ -11,7 +11,10 @@
 # To use a VPN later, configure it in LuCI (VPN menu) and enable/start it.
 # No firmware rebuild is needed - the drivers and tools are already present.
 
-for svc in ipsec swanctl; do
+# luci-app-ipsec-vpnd ships an extra init script "ipsec-vpnd" that starts
+# automatically and logs "ubus call service set {} (Invalid argument)" when
+# no VPN tunnel is configured. Disable it too so a clean boot has no noise.
+for svc in ipsec swanctl ipsec-vpnd; do
     if [ -x "/etc/init.d/$svc" ]; then
         "/etc/init.d/$svc" disable >/dev/null 2>&1
     fi
