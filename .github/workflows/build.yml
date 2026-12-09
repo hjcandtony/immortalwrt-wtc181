@@ -83,6 +83,15 @@ jobs:
           set -e
           cp patches/mt7621_tplink_wtc181.dts \
              openwrt/target/linux/ramips/dts/mt7621_tplink_wtc181.dts
+          # ImmortalWrt master mt7621 subtarget FEATURES lacks "ubifs", so
+          # USES_UBIFS is never selected and `make defconfig` silently drops
+          # CONFIG_TARGET_ROOTFS_UBIFS (which depends on USES_UBIFS). Add it
+          # explicitly, otherwise the sysupgrade build fails image generation.
+          if ! grep -q 'ubifs' openwrt/target/linux/ramips/mt7621/target.mk; then
+            sed -i 's/^FEATURES+=nand /FEATURES+=nand ubifs /' \
+                 openwrt/target/linux/ramips/mt7621/target.mk
+          fi
+          grep '^FEATURES' openwrt/target/linux/ramips/mt7621/target.mk
           if ! grep -q 'define Device/tplink_wtc181' \
                  openwrt/target/linux/ramips/image/mt7621.mk; then
             cat patches/wtc181-device.mk >> openwrt/target/linux/ramips/image/mt7621.mk
