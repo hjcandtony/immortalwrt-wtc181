@@ -88,6 +88,13 @@ jobs:
           fi
           cp -r files/. openwrt/files/
           chmod +x openwrt/files/etc/hotplug.d/firmware/11-mt76-caldata
+          chmod +x openwrt/files/etc/uci-defaults/99-vpn-default-off 2>/dev/null || true
+          chmod +x openwrt/files/etc/uci-defaults/98-wtc181-defaults 2>/dev/null || true
+          chmod +x openwrt/files/etc/init.d/wtc181-netled 2>/dev/null || true
+          chmod +x openwrt/files/usr/bin/wtc181-netled 2>/dev/null || true
+          for f in files/etc/init.d/wtc181-netled files/usr/bin/wtc181-netled; do
+            [ -f "$f" ] || { echo "ERROR: missing $f"; exit 1; }
+          done
           sed -i "s/__WIFI_MAC_2G__/${{ inputs.wifi_mac_2g }}/" \
                openwrt/files/etc/config/wireless
           sed -i "s/__WIFI_MAC_5G__/${{ inputs.wifi_mac_5g }}/" \
@@ -116,6 +123,10 @@ jobs:
             echo "ERROR: missing CONFIG_PACKAGE_luci-theme-argon after make defconfig"
             exit 1
           fi
+          if ! grep -q '^CONFIG_PACKAGE_luci-proto-ppp=y$' .config; then
+            echo "ERROR: missing CONFIG_PACKAGE_luci-proto-ppp after make defconfig"
+            exit 1
+          fi
           # On ImmortalWrt master the luci-i18n-* packages are HIDDEN and are
           # enabled via the LUCI_LANG master switch (po dir renamed zh-cn -> zh_Hans).
           # Check the switch itself, then confirm at least one zh-cn translation
@@ -133,6 +144,11 @@ jobs:
             grep -E '^CONFIG_PACKAGE_(kmod-usb|kmod-phy-mtk-tphy)' .config || true
             exit 1
           fi
+          # VPN packages: informational only. Package names differ across
+          # ImmortalWrt snapshots, so do NOT hard-fail here (that exact mistake
+          # broke the zh-cn build). Just report what defconfig actually kept.
+          echo "--- VPN / VLAN packages selected (informational) ---"
+          grep -E '^CONFIG_PACKAGE_(kmod-wireguard|wireguard-tools|luci-proto-wireguard|kmod-tun|openvpn-openssl|luci-proto-openvpn|strongswan-minimal|luci-app-ipsec-vpnd|kmod-8021q)=y$' .config || true
           echo "--- resources at build start ---"
           df -h .
           free -h
