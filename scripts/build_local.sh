@@ -1,20 +1,31 @@
 #!/usr/bin/env bash
 # Local reproduction of the GitHub Actions build.
-# Run from the repository root on Ubuntu 22.04/24.04 or WSL2.
+# Run from any directory on Ubuntu 22.04/24.04 or WSL2.
+#
+# Usage:
+#   ./scripts/build_local.sh [branch] [wifi_mac_2g] [wifi_mac_5g]
+#   MODE=rescue ./scripts/build_local.sh [branch] [wifi_mac_2g] [wifi_mac_5g]
+#
+# MODE defaults to sysupgrade (the production firmware). Set MODE=rescue
+# only when you intentionally want the minimal initramfs recovery image.
 set -euo pipefail
 
+MODE="${MODE:-sysupgrade}"
 BRANCH="${1:-master}"
 MAC2G="${2:-00:0C:43:26:46:78}"
 MAC5G="${3:-00:0C:43:26:59:97}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+case "$MODE" in
+  sysupgrade) CFG=diffconfig.sysupgrade ;;
+  rescue)     CFG=diffconfig.initramfs ;;
+  *) echo "ERROR: MODE must be sysupgrade or rescue"; exit 1 ;;
+esac
+
 cd "$ROOT"
 rm -rf openwrt
 git clone --depth 1 -b "$BRANCH" https://github.com/immortalwrt/immortalwrt.git openwrt
 cd openwrt
-export CCACHE_DIR="$ROOT/openwrt/.ccache"
-ccache -M 5G
-ccache -z || true
 ./scripts/feeds update -a
 ./scripts/feeds install -a
 
@@ -25,16 +36,25 @@ if ! grep -q 'define Device/tplink_wtc181' target/linux/ramips/image/mt7621.mk; 
 fi
 cp -r "$ROOT/files/." files/
 chmod +x files/etc/hotplug.d/firmware/11-mt76-caldata
+chmod +x files/etc/uci-defaults/99-vpn-default-off 2>/dev/null || true
+chmod +x files/etc/uci-defaults/98-wtc181-defaults 2>/dev/null || true
+chmod +x files/etc/init.d/wtc181-netled 2>/dev/null || true
+chmod +x files/usr/bin/wtc181-netled 2>/dev/null || true
 sed -i "s/__WIFI_MAC_2G__/$MAC2G/" files/etc/config/wireless
 sed -i "s/__WIFI_MAC_5G__/$MAC5G/" files/etc/config/wireless
-cp "$ROOT/config/diffconfig.initramfs" .config
+cp "$ROOT/config/$CFG" .config
 
 make defconfig
 if ! grep -q '^CONFIG_TARGET_ramips_mt7621_DEVICE_tplink_wtc181=y$' .config; then
   echo "ERROR: WTC181 device was not selected after make defconfig"
-  echo "Check config/diffconfig.initramfs"
+  echo "Check config/$CFG"
   exit 1
 fi
+if [ "$MODE" = sysupgrade ]; then
+  for sym in CONFIG_PACKAGE_luci=y CONFIG_PACKAGE_luci-proto-ppp=y \
+             CONFIG_PACKAGE_luci-theme-argon=y; do
+    grep -q "^$sym$" .config || { echo "ERROR: missing $sym after make defconfig"; exit 1; }
+  done
+fi
 make -j"$(nproc)"
-ccache -s || true
-bash "$ROOT/scripts/verify.sh"
+VERIFY_MODE="$MODE" bash "$ROOT/scripts/verify.sh"

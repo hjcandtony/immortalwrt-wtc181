@@ -20,9 +20,6 @@ CONFIG_PACKAGE_luci-theme-argon=y
 # pulls in ALL Simplified Chinese translations (base, firewall, argon cfg...).
 # Writing CONFIG_PACKAGE_luci-i18n-*-zh-cn=y directly is dropped by defconfig.
 CONFIG_LUCI_LANG_zh_Hans=y
-# Fallback for older trees that still use the zh_cn language key. The symbol
-# that does not exist in this tree is silently dropped by defconfig.
-CONFIG_LUCI_LANG_zh_cn=y
 CONFIG_PACKAGE_uhttpd=y
 CONFIG_PACKAGE_uhttpd-mod-ubus=y
 
@@ -52,6 +49,30 @@ CONFIG_PACKAGE_odhcp6c=y
 CONFIG_PACKAGE_odhcpd-ipv6only=y
 CONFIG_PACKAGE_ppp=y
 CONFIG_PACKAGE_ppp-mod-pppoe=y
+CONFIG_PACKAGE_luci-proto-ppp=y
 
 # jffs2 tools for the overlay
 CONFIG_PACKAGE_mtd=y
+
+# ---------------------------------------------------------------------------
+# VPN toolkit - COMPILED IN, but DISABLED by default.
+# Why compile in: kmod-* are bound to this custom kernel ABI and CANNOT be
+# installed later from a repo. Userspace tools could be added later, but are
+# included here so everything is ready. To use one, just configure it in LuCI
+# (or enable its init script) - no firmware rebuild needed.
+# Nothing here starts by itself: WireGuard/OpenVPN have NO interface defined
+# in /etc/config/network, and strongSwan init scripts are disabled by the
+# files/etc/uci-defaults/99-vpn-default-off hook.
+# --- WireGuard ---
+CONFIG_PACKAGE_kmod-wireguard=y
+CONFIG_PACKAGE_wireguard-tools=y
+CONFIG_PACKAGE_luci-proto-wireguard=y
+# --- OpenVPN (openssl variant = widest server compatibility) ---
+CONFIG_PACKAGE_kmod-tun=y
+CONFIG_PACKAGE_openvpn-openssl=y
+CONFIG_PACKAGE_luci-proto-openvpn=y
+# --- IPsec / strongSwan (minimal IKEv2 set + VPN server UI) ---
+CONFIG_PACKAGE_strongswan-minimal=y
+CONFIG_PACKAGE_luci-app-ipsec-vpnd=y
+# --- VLAN / single-arm router (802.1Q sub-interfaces) ---
+CONFIG_PACKAGE_kmod-8021q=y

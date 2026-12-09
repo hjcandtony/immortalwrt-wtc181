@@ -21,10 +21,11 @@
 	model = "TP-Link WTC181";
 
 	aliases {
-		led-boot = &led_power;
-		led-failsafe = &led_power;
-		led-running = &led_power;
-		led-upgrade = &led_power;
+		/* LED aliases are intentionally omitted: procd would pin one
+		 * LED to a fixed state and fight with wtc181-netled. Both
+		 * power LEDs start from DTS default-on and are then driven by
+		 * the WAN state daemon.
+		 */
 		label-mac-device = &gmac0;
 	};
 
@@ -35,7 +36,7 @@
 		 * mtdsplit adds kernel(mtd2), rootfs(mtd3) and rootfs_data(mtd4).
 		 * The rootfs squashfs plus jffs2 overlay is /dev/mtdblock3.
 		 */
-		bootargs = "console=ttyS0,115200 root=/dev/mtdblock3 rootfstype=squashfs,jffs2";
+		bootargs = "console=ttyS0,115200 root=/dev/mtdblock3";
 	};
 
 	keys {
@@ -57,10 +58,23 @@
 	leds {
 		compatible = "gpio-leds";
 
-		led_power: led-power {
+		/* WTC181 dual-colour power LED, both ACTIVE_HIGH (measured):
+		 *   red   = GPIO4
+		 *   green = GPIO3
+		 * Keep both on from the moment the LED driver probes;
+		 * /usr/bin/wtc181-netled takes over for WAN status.
+		 */
+		led_power_red: led-power-red {
+			color = <LED_COLOR_ID_RED>;
+			function = LED_FUNCTION_POWER;
+			gpios = <&gpio 4 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "default-on";
+		};
+
+		led_power_green: led-power-green {
 			color = <LED_COLOR_ID_GREEN>;
 			function = LED_FUNCTION_POWER;
-			gpios = <&gpio 4 GPIO_ACTIVE_LOW>;
+			gpios = <&gpio 3 GPIO_ACTIVE_HIGH>;
 			linux,default-trigger = "default-on";
 		};
 
