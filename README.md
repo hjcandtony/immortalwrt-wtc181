@@ -38,7 +38,8 @@ scripts/verify.sh                    镜像校验
 - **按键**：reset=GPIO8、WPS=GPIO6（低有效）。Breed 环境变量 `gpio.customized.reset=8L`。
 - **LED**：power=GPIO4 常亮；wan-orange=GPIO14 与 wan-green=GPIO45 跟随 WAN 口 link；lan=GPIO15 跟随 LAN1 link；wifi5g=GPIO16(phy1tpt)、wifi2g=GPIO18(phy0tpt)。USB LED 已删除。
 - **LAN/WAN**：按原厂 DTB 修正端口映射：`switch0` port0 = WAN，port1/2/3 = LAN1/LAN2/LAN3，port4 未引出并禁用；br-lan 只桥接 lan1-lan3，WAN 使用 `wan` 接口 DHCP；LAN IP `192.168.10.1`。
-- **中文/主题**：预装 `luci-i18n-base-zh-cn`、`luci-i18n-firewall-zh-cn`、`luci-i18n-argon-config-zh-cn` 与 `luci-theme-argon`，默认语言 `zh_cn`，默认主题 `/luci-static/argon`；bootstrap 主题保留作回退。
+- **中文/主题**：用官方总开关 `CONFIG_LUCI_LANG_zh_Hans=y`（新版 po 目录为 `zh_Hans`）一次性拉入全部简体中文翻译包；`luci-theme-argon` 为主题，默认语言 `zh_cn`，默认主题 `/luci-static/argon`，bootstrap 主题保留作回退。
+  - 注意：ImmortalWrt master 上 `luci-i18n-*-zh-cn` 是 HIDDEN 包，直接在 `.config` 写 `CONFIG_PACKAGE_luci-i18n-base-zh-cn=y` 会被 `make defconfig` 丢弃，导致 `missing ... after make defconfig` 构建失败。必须改用 `CONFIG_LUCI_LANG_zh_Hans`。
 - **USB**：已删除全部 USB 内核模块和 USB LED，这台机器没有 USB 口。
 - **eeprom**：这台机器 `art` 分区开头是随机数据，不能用 nvmem 指向。已把 3584 字节正确 eeprom 通过 `mediatek,eeprom-data` 内联进 DTS wifi 节点，驱动第一步即成功、不打印 `eeprom load fail`；同文件也打包到 `/lib/firmware/mediatek/` 作备份；hotplug 脚本已改成 no-op。
 - **WiFi DBDC**：第二个 PHY 路径是 `0000:02:00.0+1`，用完整 PCIe 路径避免 netifd 生成重复的 radio2/radio3。

@@ -15,9 +15,14 @@ CONFIG_TARGET_ROOTFS_SQUASHFS=y
 CONFIG_PACKAGE_luci=y
 CONFIG_PACKAGE_luci-theme-bootstrap=y
 CONFIG_PACKAGE_luci-theme-argon=y
-CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
-CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
-CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y
+# ImmortalWrt master renamed po/zh-cn -> po/zh_Hans, and luci-i18n-* are
+# HIDDEN packages selected indirectly. Setting this single master switch
+# pulls in ALL Simplified Chinese translations (base, firewall, argon cfg...).
+# Writing CONFIG_PACKAGE_luci-i18n-*-zh-cn=y directly is dropped by defconfig.
+CONFIG_LUCI_LANG_zh_Hans=y
+# Fallback for older trees that still use the zh_cn language key. The symbol
+# that does not exist in this tree is silently dropped by defconfig.
+CONFIG_LUCI_LANG_zh_cn=y
 CONFIG_PACKAGE_uhttpd=y
 CONFIG_PACKAGE_uhttpd-mod-ubus=y
 
