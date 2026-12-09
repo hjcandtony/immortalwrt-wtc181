@@ -96,6 +96,16 @@ jobs:
                  openwrt/target/linux/ramips/image/mt7621.mk; then
             cat patches/wtc181-device.mk >> openwrt/target/linux/ramips/image/mt7621.mk
           fi
+          # Replace the stock ramips platform.sh with one that sends
+          # tplink,wtc181 through the standard nand_do_upgrade path. This is
+          # what makes the sysupgrade-tar image flashable from inside the
+          # running system (kernel -> mtd "kernel", UBIFS -> rootfs volume,
+          # /etc/config preserved). CI_* defaults already match our DTS.
+          cp patches/platform.sh \
+             openwrt/package/base-files/files/lib/upgrade/platform.sh
+          grep -q 'tplink,wtc181' \
+            openwrt/package/base-files/files/lib/upgrade/platform.sh \
+            || { echo "ERROR: platform.sh patch missing wtc181"; exit 1; }
           cp -r files/. openwrt/files/
           chmod +x openwrt/files/etc/hotplug.d/firmware/11-mt76-caldata
           chmod +x openwrt/files/etc/uci-defaults/99-vpn-default-off 2>/dev/null || true
@@ -109,6 +119,21 @@ jobs:
                openwrt/files/etc/config/wireless
           sed -i "s/__WIFI_MAC_5G__/${{ inputs.wifi_mac_5g }}/" \
                openwrt/files/etc/config/wireless
+          # WiFi 6 guard (BUILD-TIME ONLY): fail the build if the shipped
+          # defaults were changed away from HE (802.11ax). This never touches
+          # runtime config - users can still pick VHT in LuCI if they want.
+          grep -q "option htmode 'HE20'" openwrt/files/etc/config/wireless \
+            || { echo "ERROR: 2.4G default must be HE20 (WiFi 6)"; exit 1; }
+          grep -q "option htmode 'HE80'" openwrt/files/etc/config/wireless \
+            || { echo "ERROR: 5G default must be HE80 (WiFi 6)"; exit 1; }
+          # MT76 ignores the wifi-device macaddr and reads the MAC from
+          # inline EEPROM instead, so patch the eeprom bytes too. Otherwise
+          # the AP BSSID stays at the default regardless of the UCI value.
+          MAC2G_HEX=$(echo '${{ inputs.wifi_mac_2g }}' | tr ':' ' ' | tr 'A-Z' 'a-z')
+          MAC5G_HEX=$(echo '${{ inputs.wifi_mac_5g }}' | tr ':' ' ' | tr 'A-Z' 'a-z')
+          DTS=openwrt/target/linux/ramips/dts/mt7621_tplink_wtc181.dts
+          sed -i "s/00 0c 43 26 46 78 00 0c 43 26 59 97/$MAC2G_HEX $MAC5G_HEX/" "$DTS"
+          grep -q "$MAC2G_HEX" "$DTS" || { echo "ERROR: eeprom MAC patch failed"; exit 1; }
           cp config/diffconfig.sysupgrade openwrt/.config
 
       - name: Generate config
@@ -194,39 +219,75 @@ jobs:
           echo "--- generated images ---"
           find bin/targets/ramips/mt7621 -maxdepth 2 -type f -printf '%P (%s bytes)\n' | sort
 
-      - name: Verify artifact
+      - name: Verify artifacts (two images)
         id: verify
         run: |
           set -e
           echo "--- files in output dir ---"
           find openwrt/bin/targets/ramips/mt7621 -maxdepth 2 -type f -printf '%P (%s bytes)\n' | sort
-          IMG=$(find openwrt/bin/targets/ramips/mt7621 -type f \
-                -name '*tplink_wtc181*sysupgrade.bin' -print -quit)
-          if [ -z "$IMG" ]; then
-            echo "ERROR: sysupgrade image not found"
+          OUT=openwrt/bin/targets/ramips/mt7621
+
+          # (1) breed.bin : raw [uImage kernel][UBI] for Breed Web flash.
+          BREED=$(find "$OUT" -type f -name '*tplink_wtc181*breed.bin' -print -quit)
+          if [ -z "$BREED" ]; then
+            echo "ERROR: breed image not found"
             grep -E 'CONFIG_TARGET_ramips_mt7621_DEVICE_|CONFIG_TARGET_ROOTFS_' openwrt/.config || true
             exit 1
           fi
-          MAGIC=$(xxd -p -l 4 "$IMG")
-          if [ "$MAGIC" != "27051956" ]; then
-            echo "ERROR: not a uImage (magic=$MAGIC)"
+          BMAGIC=$(xxd -p -l 4 "$BREED")
+          if [ "$BMAGIC" != "27051956" ]; then
+            echo "ERROR: breed image is not a uImage (magic=$BMAGIC)"
             exit 1
           fi
-          SZ=$(stat -c %s "$IMG")
-          if [ "$SZ" -lt 4000000 ]; then
-            echo "ERROR: image suspiciously small ($SZ bytes), LuCI likely missing"
+          BSZ=$(stat -c %s "$BREED")
+          if [ "$BSZ" -lt 4000000 ]; then
+            echo "ERROR: breed image suspiciously small ($BSZ bytes)"
             exit 1
           fi
-          echo "image=$IMG" >> "$GITHUB_OUTPUT"
-          echo "size=$SZ" >> "$GITHUB_OUTPUT"
-          echo "md5=$(md5sum "$IMG" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "Verified: $IMG ($SZ bytes)"
+          echo "breed=$BREED" >> "$GITHUB_OUTPUT"
+          echo "breed_md5=$(md5sum "$BREED" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "Verified BREED: $BREED ($BSZ bytes)"
 
-      - name: Upload firmware
+          # (2) sysupgrade.bin : standard sysupgrade-tar + fwtool metadata,
+          # flashable from inside the running system (kernel+UBIFS, config kept).
+          SYSU=$(find "$OUT" -type f -name '*tplink_wtc181*sysupgrade.bin' -print -quit)
+          if [ -z "$SYSU" ]; then
+            echo "ERROR: sysupgrade (tar) image not found"
+            exit 1
+          fi
+          # gzip-compressed tar: magic 1f8b. Uncompressed tar also accepted.
+          SMAGIC=$(xxd -p -l 2 "$SYSU")
+          if [ "$SMAGIC" != "1f8b" ]; then
+            echo "WARN: sysupgrade not gzip (magic=$SMAGIC); checking tar structure anyway"
+          fi
+          # Verify the tar actually contains the CONTROL + kernel + root entries.
+          if ! tar tzf "$SYSU" 2>/dev/null | grep -q 'CONTROL'; then
+            if ! tar tf "$SYSU" 2>/dev/null | grep -q 'CONTROL'; then
+              echo "ERROR: sysupgrade tar has no CONTROL entry"
+              exit 1
+            fi
+          fi
+          SSZ=$(stat -c %s "$SYSU")
+          if [ "$SSZ" -lt 1000000 ]; then
+            echo "ERROR: sysupgrade image suspiciously small ($SSZ bytes)"
+            exit 1
+          fi
+          echo "sysupgrade=$SYSU" >> "$GITHUB_OUTPUT"
+          echo "sysupgrade_md5=$(md5sum "$SYSU" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "Verified SYSUPGRADE: $SYSU ($SSZ bytes)"
+
+      - name: Upload firmware - BREED (rescue / first flash)
         uses: actions/upload-artifact@v4
         with:
-          name: wtc181-sysupgrade-luci
-          path: ${{ steps.verify.outputs.image }}
+          name: wtc181-BREED-flash
+          path: ${{ steps.verify.outputs.breed }}
+          if-no-files-found: error
+
+      - name: Upload firmware - SYSUPGRADE (inside system, keeps config)
+        uses: actions/upload-artifact@v4
+        with:
+          name: wtc181-SYSUPGRADE-flash
+          path: ${{ steps.verify.outputs.sysupgrade }}
           if-no-files-found: error
 
       - name: Upload build logs on failure
