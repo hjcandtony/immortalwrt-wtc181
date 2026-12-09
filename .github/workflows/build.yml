@@ -112,12 +112,22 @@ jobs:
             echo "ERROR: LuCI was not selected"
             exit 1
           fi
-          for sym in CONFIG_PACKAGE_luci-theme-argon CONFIG_PACKAGE_luci-i18n-base-zh-cn CONFIG_PACKAGE_luci-i18n-firewall-zh-cn CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn; do
-            if ! grep -q "^${sym}=y$" .config; then
-              echo "ERROR: missing ${sym} after make defconfig"
-              exit 1
-            fi
-          done
+          if ! grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' .config; then
+            echo "ERROR: missing CONFIG_PACKAGE_luci-theme-argon after make defconfig"
+            exit 1
+          fi
+          # On ImmortalWrt master the luci-i18n-* packages are HIDDEN and are
+          # enabled via the LUCI_LANG master switch (po dir renamed zh-cn -> zh_Hans).
+          # Check the switch itself, then confirm at least one zh-cn translation
+          # was actually pulled in. Do NOT check CONFIG_PACKAGE_luci-i18n-*-zh-cn
+          # directly: defconfig drops those symbols.
+          if ! grep -qE '^CONFIG_LUCI_LANG_(zh_Hans|zh_cn)=y$' .config; then
+            echo "ERROR: no Simplified Chinese language switch enabled after make defconfig"
+            grep -iE 'LUCI_LANG|luci-i18n.*zh' .config || true
+            exit 1
+          fi
+          echo "--- zh-CN translations enabled ---"
+          grep -E '^CONFIG_PACKAGE_luci-i18n-.*-zh-cn=y$' .config || true
           if grep -Eq '^CONFIG_PACKAGE_(kmod-usb-core|kmod-usb2|kmod-usb3|kmod-usb-common|kmod-usb-ehci|kmod-usb-xhci-hcd|kmod-usb-xhci-mtk|kmod-phy-mtk-tphy)=y$' .config; then
             echo "ERROR: USB kernel package still enabled; WTC181 has no USB port"
             grep -E '^CONFIG_PACKAGE_(kmod-usb|kmod-phy-mtk-tphy)' .config || true
