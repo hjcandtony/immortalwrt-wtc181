@@ -20,9 +20,10 @@ on:
         type: string
 
 # This build produces a PRODUCTION sysupgrade firmware:
-#  - squashfs root + persistent jffs2 overlay (config survives reboot)
+#  - UBI/UBIFS root (single autoresize "rootfs" volume, bad-block self-heal)
 #  - LuCI web UI on 192.168.10.1
-#  - classic uImage(kernel)+squashfs layout that Breed boots from 0x200000
+#  - classic uImage(kernel)+UBI raw layout that Breed boots from 0x200000
+#  - static DTS partitions: kernel@0x200000(4M) + ubi@0x600000(rest)
 # Keep the previously working initramfs .bin as a recovery image; flash it
 # from Breed if this build ever fails to boot.
 #
@@ -113,6 +114,15 @@ jobs:
           fi
           if grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config; then
             echo "ERROR: INITRAMFS is still on - this must be a sysupgrade build"
+            exit 1
+          fi
+          if ! grep -q '^CONFIG_TARGET_ROOTFS_UBIFS=y$' .config; then
+            echo "ERROR: UBIFS rootfs not selected - need bad-block self-healing UBI"
+            grep -E 'CONFIG_TARGET_ROOTFS_' .config || true
+            exit 1
+          fi
+          if grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config; then
+            echo "ERROR: squashfs root still on - jffs2 cannot tolerate bad blocks"
             exit 1
           fi
           if ! grep -q '^CONFIG_PACKAGE_luci=y$' .config; then
