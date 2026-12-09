@@ -34,6 +34,8 @@ scripts/verify.sh                    镜像校验（默认校验 sysupgrade）
 4. 参数：`source_branch` 默认 `master`；`wifi_mac_2g` / `wifi_mac_5g` 改成你自己机器的 MAC。
 5. 完成后在 Artifacts 下载 `wtc181-sysupgrade-luci`，得到 `*tplink_wtc181*ubifs-sysupgrade.bin`。
 
+> 关于 UBIFS 的隐藏开关：ImmortalWrt master 的 mt7621 子目标 FEATURES **不含 `ubifs`**，导致 `USES_UBIFS` 不被选中、`make defconfig` 丢弃 `CONFIG_TARGET_ROOTFS_UBIFS`，编译在 `Generate config` 阶段报 `UBIFS rootfs not selected`。工作流已在 `Apply WTC181 customisation` 步骤用 sed 给 `mt7621/target.mk` 的 FEATURES 补上 `ubifs`，无需手动改。本地编译脚本同理。
+
 本地编译（可选）：
 
 ```sh
@@ -59,6 +61,7 @@ MODE=rescue ./scripts/build_local.sh master   # 仅编译救砖 initramfs
   - 正在获取上级 IP / PPPoE 拨号 / 无默认路由：绿灯灭，红灯闪（1s 亮 / 1s 灭）；
   - 外网可达（有默认路由且能 ping 通 `223.5.5.5`）：红灯灭，绿灯常亮；
   - 拔线、拨号失败、无外网超过 120 秒：红灯常亮，绿灯灭。
+  - **WISP（WiFi 连上级）**：状态机同时检查 `wwan` 与 `wan`，任一个 up 且能 ping 通即切绿灯；所以用 WiFi 上网时灯同样会变绿。
   - 注意：Breed 阶段的灯由 Breed 自己控制，固件无法改变。
 - **其它 LED**：wan-orange=GPIO14、wan-green=GPIO45 跟 WAN link；lan=GPIO15 跟 LAN1 link；wifi5g=GPIO16(phy1tpt)、wifi2g=GPIO18(phy0tpt)。本轮未改动这些脚的极性。
 - **LAN/WAN**：`switch0` port0 = WAN，port1/2/3 = LAN1/LAN2/LAN3，port4 未引出并禁用；br-lan 只桥接 lan1-lan3，系统里看不到 lan4。LAN IP `192.168.10.1`。

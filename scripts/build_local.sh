@@ -31,6 +31,12 @@ cd openwrt
 
 cp "$ROOT/patches/mt7621_tplink_wtc181.dts" \
    target/linux/ramips/dts/mt7621_tplink_wtc181.dts
+# master mt7621 FEATURES has no "ubifs" -> USES_UBIFS unset -> defconfig
+# drops CONFIG_TARGET_ROOTFS_UBIFS. Add it so the UBIFS sysupgrade builds.
+if ! grep -q 'ubifs' target/linux/ramips/mt7621/target.mk; then
+  sed -i 's/^FEATURES+=nand /FEATURES+=nand ubifs /' \
+         target/linux/ramips/mt7621/target.mk
+fi
 if ! grep -q 'define Device/tplink_wtc181' target/linux/ramips/image/mt7621.mk; then
   cat "$ROOT/patches/wtc181-device.mk" >> target/linux/ramips/image/mt7621.mk
 fi
