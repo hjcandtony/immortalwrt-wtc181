@@ -1,14 +1,16 @@
 # Production sysupgrade firmware for TP-Link WTC181
-# Squashfs root + persistent jffs2 overlay (config survives reboot).
-# The kernel's mtdsplit splits the single "firmware" partition
-# (denx,uimage in DTS) into kernel/rootfs/rootfs_data at boot.
+# UBI/UBIFS root (single autoresize "rootfs" volume). UBI remaps bad
+# erase blocks automatically, so config survives reboot EVEN IF a bad
+# block appears anywhere in the ubi partition (jffs2 could not do this).
+# Static DTS partitions: kernel@0x200000(4MiB) + ubi@0x600000(rest).
 # NOTE: KERNEL_INITRAMFS in the device mk still produces a companion
 # initramfs-kernel.bin in the same build, used as a recovery image.
 
 CONFIG_TARGET_ramips=y
 CONFIG_TARGET_ramips_mt7621=y
 CONFIG_TARGET_ramips_mt7621_DEVICE_tplink_wtc181=y
-CONFIG_TARGET_ROOTFS_SQUASHFS=y
+CONFIG_TARGET_ROOTFS_UBIFS=y
+# CONFIG_TARGET_ROOTFS_SQUASHFS is not set
 # CONFIG_TARGET_ROOTFS_INITRAMFS is not set
 
 # LuCI web UI (Chinese + Argon theme) + uhttpd
@@ -51,8 +53,9 @@ CONFIG_PACKAGE_ppp=y
 CONFIG_PACKAGE_ppp-mod-pppoe=y
 CONFIG_PACKAGE_luci-proto-ppp=y
 
-# jffs2 tools for the overlay
+# UBI maintenance tools (mtd for flashing, ubi-utils for ubinfo/ubirename)
 CONFIG_PACKAGE_mtd=y
+CONFIG_PACKAGE_ubi-utils=y
 
 # ---------------------------------------------------------------------------
 # VPN toolkit - COMPILED IN, but DISABLED by default.

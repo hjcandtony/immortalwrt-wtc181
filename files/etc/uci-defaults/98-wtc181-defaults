@@ -1,7 +1,10 @@
 #!/bin/sh
-# WTC181 runs squashfs + jffs2 overlay, not UBI/UBIFS.
-# ubihealthd has nothing to scan on this device, so disable it once on
-# first boot. The script self-deletes after uci-defaults completes.
+# ubihealthd is kept DISABLED per the earlier decision ("ubihealthd has no
+# use, remove it"). Note: with the fix9 switch to UBI/UBIFS it would now
+# have a real job (periodic UBI volume health scans). To enable it, simply
+# delete this file before building - the package itself is still present.
+#
+# The script self-deletes after uci-defaults completes.
 
 for svc in ubihealthd; do
 	if [ -x "/etc/init.d/$svc" ]; then

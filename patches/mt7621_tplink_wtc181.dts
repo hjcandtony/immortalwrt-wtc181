@@ -31,12 +31,16 @@
 
 	chosen {
 		/*
-		 * Breed writes the firmware to 0x200000 and boots the uImage
-		 * there. The static firmware partition stays as firmware(mtd1);
-		 * mtdsplit adds kernel(mtd2), rootfs(mtd3) and rootfs_data(mtd4).
-		 * The rootfs squashfs plus jffs2 overlay is /dev/mtdblock3.
+		 * Breed flashes the whole sysupgrade.bin at 0x200000 and boots
+		 * the uImage there. Static partitions:
+		 *   mtd0 = factory_boot (Breed, read-only)
+		 *   mtd1 = kernel       @ 0x200000, 4 MiB
+		 *   mtd2 = ubi          @ 0x600000 .. end of flash
+		 * UBI attaches mtd2 and mounts the single "rootfs" UBIFS volume
+		 * (autoresize). UBI remaps bad eraseblocks automatically, so a
+		 * bad block anywhere in the ubi partition is self-healing.
 		 */
-		bootargs = "console=ttyS0,115200 root=/dev/mtdblock3";
+		bootargs = "console=ttyS0,115200 ubi.mtd=ubi root=ubi0:rootfs rootfstype=ubifs";
 	};
 
 	keys {
@@ -133,19 +137,32 @@
 
 		/*
 		 * breed-mt7621-r3g writes and boots the firmware at 0x200000.
-		 * The vendor art/config/normal_boot partitions live inside this
-		 * range, so they must NOT be declared here or they would overlap
-		 * the firmware partition. WiFi EEPROM is inlined in the wifi node
-		 * and the LAN MAC is inlined in gmac0, so no nvmem partition is
-		 * needed. The kernel's mtdsplit (denx,uimage) keeps firmware as
-		 * the parent partition and adds kernel(mtd2), rootfs(mtd3) and
-		 * rootfs_data(mtd4) in RAM; no extra flash space is consumed.
-		 * The jffs2 overlay inside rootfs keeps config across reboots.
+		 * WiFi EEPROM is inlined in the wifi node and the LAN MAC is
+		 * inlined in gmac0, so no nvmem/art partition is needed.
+		 *
+		 * fix9 UBI/UBIFS layout (replaces the fix7/8 single "firmware"
+		 * partition + mtdsplit + jffs2 overlay):
+		 *   kernel: raw uImage, 4 MiB, booted directly by Breed.
+		 *   ubi:    UBI image with one autoresize "rootfs" UBIFS volume;
+		 *           covers the REST of the flash, including any bad block.
+		 *
+		 * Why UBI: jffs2 (fix7/8) has ZERO tolerance for bad blocks. On
+		 * this unit erase block 913 (absolute 0x7dc0000) is a real bad
+		 * block; jffs2 scanning it failed the whole overlay and fell back
+		 * to tmpfs (config lost every reboot). A fixed truncation (fix8)
+		 * only helps THIS unit - bad blocks differ per device, so a
+		 * one-size-fits-all firmware needs UBI. UBI scans all PEBs, skips
+		 * bad ones and remaps them onto reserved good PEBs (-E 5 in
+		 * UBINIZE_OPTS), so a bad block at ANY offset is self-healing.
 		 */
 		partition@200000 {
-			compatible = "denx,uimage";
-			label = "firmware";
-			reg = <0x200000 0x7e00000>;
+			label = "kernel";
+			reg = <0x200000 0x400000>;
+		};
+
+		partition@600000 {
+			label = "ubi";
+			reg = <0x600000 0x7a00000>;
 		};
 	};
 };

@@ -5,7 +5,10 @@ MODE="${VERIFY_MODE:-sysupgrade}"
 
 case "$MODE" in
   sysupgrade)
-    PAT1='*tplink_wtc181*squashfs-sysupgrade.bin'
+    # fix9: UBI/UBIFS root. The name is usually *ubifs-sysupgrade.bin;
+    # PAT2 is the generic fallback. Image starts with a uImage (kernel
+    # is prepended before the UBI image by append-kernel).
+    PAT1='*tplink_wtc181*ubifs-sysupgrade.bin'
     PAT2='*tplink_wtc181*sysupgrade.bin'
     MIN_SIZE=4000000
     ;;
