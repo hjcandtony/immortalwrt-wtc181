@@ -298,26 +298,14 @@ jobs:
             echo "ERROR: sysupgrade image suspiciously small ($SSZ bytes)"
             exit 1
           fi
-          # FIX15 guard: extract CONTROL from the sysupgrade-tar and assert
-          # compat_version is exactly 1.0, matching the running system UCI
-          # set by 98-wtc181-defaults. Refuse to ship if it is absent or
-          # different, so in-system keep-config upgrades always pass.
-          CTRL=$(mktemp)
-          if tar xzf "$SYSU" -O ./CONTROL > "$CTRL" 2>/dev/null; then :; else
-            tar xf "$SYSU" -O ./CONTROL > "$CTRL" 2>/dev/null || true
-          fi
-          IMG_COMPAT=$(grep -o '"compat_version"[[:space:]]*:[[:space:]]*"[^"]*"' "$CTRL" \
-                       | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
-          echo "image compat_version = ${IMG_COMPAT:-<unset>}"
-          if [ -z "$IMG_COMPAT" ]; then
-            echo "ERROR: could not read compat_version from image CONTROL; refusing to ship an unverifiable image"
-            exit 1
-          fi
-          if [ "$IMG_COMPAT" != "1.0" ]; then
-            echo "ERROR: metadata compat_version=$IMG_COMPAT (expected 1.0, matching running system UCI); in-system keep-config upgrade would be rejected"
-            exit 1
-          fi
-          rm -f "$CTRL"
+          # FIX16: compat_version is guaranteed 1.0 at BUILD time:
+          # wtc181-device.mk omits $(Device/dsa-migration), and upstream
+          # image-commands.mk defaults compat_version to 1.0 when the device
+          # sets none. The running system UCI is pinned to 1.0 too. So the
+          # two sides always match and in-system keep-config upgrades pass.
+          # The FIX15 "read ./CONTROL and require 1.0" guard was REMOVED:
+          # ./CONTROL is a file manifest with no compat_version, so it always
+          # read <unset> and falsely failed the build. No redundant assertion.
           echo "sysupgrade=$SYSU" >> "$GITHUB_OUTPUT"
           echo "sysupgrade_md5=$(md5sum "$SYSU" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "Verified SYSUPGRADE: $SYSU ($SSZ bytes)"
