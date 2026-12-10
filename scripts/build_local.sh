@@ -40,23 +40,9 @@ fi
 if ! grep -q 'define Device/tplink_wtc181' target/linux/ramips/image/mt7621.mk; then
   cat "$ROOT/patches/wtc181-device.mk" >> target/linux/ramips/image/mt7621.mk
 fi
-# FIX12: strip upstream $(Device/dsa-migration) from the wtc181 block. It
-# stamps compat_version=1.1 into metadata and makes in-system upgrades that
-# keep config fail (running system reads 1.0). This board is DSA-only, so the
-# swconfig->DSA marker is wrong. Without it, compat_version falls back to 1.0
-# on both sides and "keep config" sysupgrade works directly.
-awk '
-  /^define Device\/tplink_wtc181$/ { inblk=1 }
-  inblk { gsub(/\$\(Device\/dsa-migration\)/, "") }
-  inblk && /^endef$/ { inblk=0 }
-  { print }
-' target/linux/ramips/image/mt7621.mk \
-  > target/linux/ramips/image/mt7621.mk.new
-mv target/linux/ramips/image/mt7621.mk.new target/linux/ramips/image/mt7621.mk
-awk '/^define Device\/tplink_wtc181$/,/^endef$/' \
-  target/linux/ramips/image/mt7621.mk \
-  | grep -q 'dsa-migration' \
-  && { echo "ERROR: dsa-migration still present on wtc181"; exit 1; }
+# FIX15: wtc181-device.mk omits $(Device/dsa-migration) so image metadata
+# compat_version = 1.0, matching the running system UCI set by
+# 98-wtc181-defaults. In-system keep-config upgrades then pass without force.
 # wtc181 must go through nand_do_upgrade so the sysupgrade-tar image works
 # from inside the running system. CI_* defaults (kernel/ubi/rootfs) match DTS.
 cp "$ROOT/patches/platform.sh" \
@@ -75,18 +61,26 @@ sed -i "s/__WIFI_MAC_5G__/$MAC5G/" files/etc/config/wireless
 # Runtime config is never touched, so user-chosen modes are preserved.
 grep -q "option htmode 'HE20'" files/etc/config/wireless || { echo "ERROR: 2.4G default must be HE20 (WiFi 6)"; exit 1; }
 grep -q "option htmode 'HE80'" files/etc/config/wireless || { echo "ERROR: 5G default must be HE80 (WiFi 6)"; exit 1; }
-# China localisation guard (fix11): country CN, WPA2 password, POSIX TZ,
-# China-reachable NTP. Fail early if any of them silently reverts.
+# China localisation guard (fix15): country CN, OPEN WiFi (no password),
+# POSIX TZ, China-reachable NTP. opkg mirror script removed (master uses apk).
 [ "$(grep -c "option country 'CN'" files/etc/config/wireless)" -eq 2 ] \
   || { echo "ERROR: both radios must set country CN"; exit 1; }
-[ "$(grep -c "option key '25001923'" files/etc/config/wireless)" -eq 2 ] \
-  || { echo "ERROR: both WiFi APs must use the WPA2 password"; exit 1; }
-grep -q "option encryption 'psk2'" files/etc/config/wireless \
-  || { echo "ERROR: WiFi APs must not be open (encryption none)"; exit 1; }
+[ "$(grep -c "option encryption 'none'" files/etc/config/wireless)" -eq 2 ] \
+  || { echo "ERROR: both WiFi APs must be open (encryption none)"; exit 1; }
+if grep -q "option key '" files/etc/config/wireless; then
+  echo "ERROR: WiFi must ship with NO preset password (key line present)"
+  exit 1
+fi
 grep -q "option timezone 'CST-8'" files/etc/config/system \
   || { echo "ERROR: system timezone must be POSIX CST-8 (UTC+8)"; exit 1; }
-grep -q "cn.ntp.org.cn" files/etc/config/system \
-  || { echo "ERROR: NTP must use a China-reachable server"; exit 1; }
+grep -q "ntp.aliyun.com" files/etc/config/system \
+  || { echo "ERROR: NTP must use ntp.aliyun.com"; exit 1; }
+grep -q "time.cloud.tencent.com" files/etc/config/system \
+  || { echo "ERROR: NTP must use Tencent time.cloud.tencent.com"; exit 1; }
+if grep -q "cn.ntp.org.cn" files/etc/config/system; then
+  echo "ERROR: broken NTP source cn.ntp.org.cn must be removed"
+  exit 1
+fi
 # MT76 reads MAC from inline EEPROM, ignoring wifi-device macaddr; patch it too
 MAC2G_HEX=$(echo "$MAC2G" | tr ':' ' ' | tr 'A-Z' 'a-z')
 MAC5G_HEX=$(echo "$MAC5G" | tr ':' ' ' | tr 'A-Z' 'a-z')

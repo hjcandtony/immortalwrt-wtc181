@@ -9,14 +9,21 @@
 # POSIX TZ works without /usr/share/zoneinfo/*, which this image lacks.
 printf 'CST-8\n' > /etc/TZ
 
-# FIX12: pin the running system's compat_version to 1.0 so it matches this
-# image metadata. The upstream dsa-migration marker (compat 1.1) is stripped
-# at build time; this makes in-system "keep config" upgrades pass the fwtool
-# check (1.0 == 1.0) with no need for -n or manual uci commands.
-uci -q get system.@system[0].compat_version >/dev/null 2>&1 || {
-	uci set system.@system[0].compat_version='1.0'
-	uci commit system
-}
+# FIX14: ensure root has an EMPTY password on first boot. ImmortalWrt ships
+# with no root password by default; this is an explicit safety net in case an
+# upstream snapshot ever bakes one in. Note dropbear rejects blank-password
+# login, so set a password via LuCI/serial before using SSH.
+passwd -d root >/dev/null 2>&1 || true
+
+# FIX15: keep the running system's compat_version at 1.0, matching the
+# sysupgrade metadata of every WTC181 image we build. dsa-migration was
+# removed from wtc181-device.mk (this board was always DSA, never swconfig),
+# so images no longer carry the wrong 1.1 stamp. fwtool compares the running
+# UCI value against the new image metadata; both are 1.0, so in-system
+# "keep config" upgrades pass WITHOUT --ignore-minor-compat-version.
+# Pin it explicitly so a stray 1.1 from an older image gets corrected.
+uci set system.@system[0].compat_version='1.0'
+uci commit system
 
 for svc in ubihealthd; do
 	if [ -x "/etc/init.d/$svc" ]; then

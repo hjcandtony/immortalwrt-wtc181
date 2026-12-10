@@ -37,7 +37,12 @@
 
 define Device/tplink_wtc181
   $(Device/nand)
-  $(Device/dsa-migration)
+  # FIX15: NO $(Device/dsa-migration). That macro stamps
+  # compat_version=1.1 + "swconfig to DSA" into the sysupgrade metadata.
+  # This board has ALWAYS been DSA, and every WTC181 image we ship is 1.0,
+  # so 1.1 hard-blocks in-system "keep config" upgrades on already-flashed
+  # units (/sbin/sysupgrade fwtool_check_image compares minor versions).
+  # Without it metadata compat_version falls back to 1.0 == running system.
   DEVICE_VENDOR := TP-Link
   DEVICE_MODEL := WTC181
   DEVICE_DTS := mt7621_tplink_wtc181

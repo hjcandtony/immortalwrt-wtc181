@@ -1,7 +1,32 @@
-# TP-Link WTC181 ImmortalWrt 定制固件（fix12 · UBI 自愈版 · 双镜像 · 中国本地化）
+# TP-Link WTC181 ImmortalWrt 定制固件（fix15 · UBI 自愈版 · 双镜像 · 中国本地化）
 
 目标：可持久化配置、且**坏块出现在任意位置都能自愈**的正式固件。
 UBI/UBIFS 根（单一 autoresize `rootfs` volume），带 LuCI Web 管理界面，改配置重启不丢。**双镜像**：`breed.bin` 走 Breed 刷（覆盖），`sysupgrade.bin` 走系统内刷（保留配置）。
+
+## fix15 相对 fix14 的核心变化（系统内 Web 升级修复 + 精简，以本节为准）
+
+1. **系统内升级彻底修复（对齐 compat 1.0）**：实机取证确认——旧镜像 metadata `compat_version=1.1`（`$(Device/dsa-migration)` 误打，本板从来是 DSA），而运行系统 UCI 是 `1.0`，fwtool 判定次版本不一致拒绝带配置升级。fix15 从 `wtc181-device.mk` 去掉 `$(Device/dsa-migration)`，镜像 metadata 回落 `1.0`；`98-wtc181-defaults` 把运行系统 compat 显式设为 `1.0`；build.yml/build_local.sh 断言镜像必须是 `1.0`。两边一致 → Web 界面直接刷 + 保留配置可成功。
+2. **当前已刷机器同步修复（本次 SSH 实机已做）**：机器上的 `/lib/upgrade/platform.sh` 原本缺 `tplink,wtc181` 分支，Web 升级会走 `default_do_upgrade` 找不到 `firmware` 分区。已补进 `nand_do_upgrade` 分支组（备份 `/lib/upgrade/platform.sh.bak-fix15`），机器 compat 已是 `1.0`，无需改。
+3. **删除无效的 opkg 源脚本**：实机确认 master 用 **apk**（`/usr/bin/apk`、`/etc/apk/repositories.d/distfeeds.list`），根本没有 `/etc/opkg/distfeeds.conf`，fix14 的 `97-wtc181-opkg-source` 及 USTC 断言完全无效 → 已删除。软件源如需换国内镜像，正确位置是 apk 的 `customfeeds.list`，本版不擅自替用户改源。
+4. **VPN 精简**：只保留 OpenVPN + IPsec(strongSwan) + WireGuard 三类；**保留 `kmod-8021q`**（802.1Q VLAN 子接口，用户需要 VLAN / trunk / 单臂路由，不可删）。
+5. **保留**：WiFi 初始无密码（`encryption none` 无 key）、root 初始空密码（`passwd -d root`）、NTP 阿里+腾讯、无 `cn.ntp.org.cn` 坏源、country CN、HE20/HE80、时区 CST-8。
+
+> 下方 fix14/fix13 历史记录中"opkg 源切中科""compat 设 1.1"两条已被 fix15 作废，仅作历史留档。
+
+fix14 相对 fix13 的核心变化（本机体检问题修复 + 中国本地化补齐）：
+1. **WiFi 初始密码留空**：两个 AP 由 `psk2`+PMK 改为 `encryption none`、删除 `option key`。出厂无密码，进 LuCI 自行设置；SSID 与密码互不绑定，可随意改。
+2. **root 初始密码留空**：源码不设 root 密码，并在 98-wtc181-defaults 里 `passwd -d root` 兜底。注意 dropbear 拒绝空密码登录，首次需用 LuCI/串口设一次密码后才能 SSH。
+3. **修复 NTP 坏源**：`cn.ntp.org.cn`（实机解析为空、被 dnsmasq 每 4 分钟报 DNS-rebind 刷屏）替换为 `time.cloud.tencent.com`；保留 `ntp.aliyun.com`。两个均为腾讯云/阿里云官方公网 NTP。
+4. **opkg 软件源切国内镜像**：新增 `97-wtc181-opkg-source` 首启脚本，把 `downloads.immortalwrt.org` / `mirrors.vsean.net/openwrt` 永久替换为中科大 `mirrors.ustc.edu.cn/immortalwrt`（ImmortalWrt 官方推荐的国内镜像；阿里云无 ImmortalWrt 镜像）。刷机/恢复出厂后自动生效。
+5. **编译期校验同步**：去掉 PMK/密码断言，改为校验 WiFi open×2、无 key 行、国内 NTP×2、无坏 NTP 源、opkg 镜像脚本存在。
+6. 信道保持 `auto`（按用户选择）：`ACS: Survey based ACS failed` 是 auto 模式下 hostapd 扫描失败自动回退到默认信道，属无害提示；如需彻底消除须改固定非 DFS 信道。
+
+fix13 相对 fix12 的核心变化（fix12 实测仍刷不进去，真正修复）：
+1. **放弃"删除上游 dsa-migration"的做法**：fix12 编译期试图从 mt7621.mk 删掉 `$(Device/dsa-migration)` 让 metadata 回落 1.0，实测无效——固件 metadata 仍是 1.1，而系统 UCI 被写成 1.0，`(1.0-1.1)` 不匹配被 fwtool 拒绝。fix13 保留上游标记（metadata 维持 1.1），改为把**运行系统 UCI 的 compat_version 无条件设为 1.1**，两边都是 1.1，带配置升级直接通过。
+2. **修掉编译期断言的漏洞**：fix12 的 CONTROL 断言在提取失败时 `IMG_COMPAT` 为空就跳过检查，导致 1.1 固件被放行。fix13 改为：读不到 compat_version 直接编译失败；读到但不是 1.1 也失败。确保不会再交付刷不进去的固件。
+4. **（已废弃）WiFi 密码改为 PMK 加密存储** —— fix14 起改回标准明文/留空，可在 LuCI 随意改 SSID 与密码，互不绑定。
+
+3. 已刷 fix12 的机器需手动执行一次 `uci set system.@system[0].compat_version='1.1'; uci commit system`（uci-defaults 只在首启跑，不会自动纠正旧机）。
 
 fix12 相对 fix11 的核心变化（修复系统内升级刷不进去）：
 1. **移除上游 `$(Device/dsa-migration)` 标记**：上游 tplink_wtc181 设备定义带 dsa-migration，会给 sysupgrade metadata 打上 `compat_version=1.1`；而运行系统 UCI 无此字段、fwtool 读到 `1.0`，`1.0 != 1.1` 且保留配置时直接被拒（`Config cannot be migrated from swconfig to DSA`），强制更新 `-F` 也无法绕过该项。本板从一开始就是 DSA、无 swconfig→DSA 迁移，该标记是错误的。编译期在 mt7621.mk 的 wtc181 块内剔除它，metadata compat 回落 1.0，`sysupgrade.bin` 系统内刷 + 保留配置可直接升级成功。
@@ -10,7 +35,7 @@ fix12 相对 fix11 的核心变化（修复系统内升级刷不进去）：
 
 fix11 相对 fix10 的核心变化（中国本地化，4 项，均在源码层且带编译期校验）：
 1. **无线国家码 `country 'CN'`**（两个 radio）：从世界安全模式 `country 00` 切到中国法规域，5G 的 161/165、2G 的 12/13 恢复可选，发射功率按国内法规。
-2. **WiFi 默认 WPA2-PSK**：`encryption psk2` + `key 25001923`，不再是无密码开放网络。
+2. **WiFi 初始密码留空（open）**：出厂两个 AP 均为 `encryption none`、无 `option key`；首次进 LuCI 自行设置密码（PMK 方案已废弃）。
 3. **时区 `CST-8`（POSIX UTC+8）**：不依赖未打包的 zoneinfo，`/etc/TZ` 由 `98-wtc181-defaults` 首启写入，解决 date/日志慢 8 小时。
 4. **NTP 换国内源**：`ntp.aliyun.com` + `cn.ntp.org.cn`，移除国内不可达的 `time.google.com`。
 
