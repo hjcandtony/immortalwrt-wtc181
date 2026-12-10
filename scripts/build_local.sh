@@ -58,6 +58,18 @@ sed -i "s/__WIFI_MAC_5G__/$MAC5G/" files/etc/config/wireless
 # Runtime config is never touched, so user-chosen modes are preserved.
 grep -q "option htmode 'HE20'" files/etc/config/wireless || { echo "ERROR: 2.4G default must be HE20 (WiFi 6)"; exit 1; }
 grep -q "option htmode 'HE80'" files/etc/config/wireless || { echo "ERROR: 5G default must be HE80 (WiFi 6)"; exit 1; }
+# China localisation guard (fix11): country CN, WPA2 password, POSIX TZ,
+# China-reachable NTP. Fail early if any of them silently reverts.
+[ "$(grep -c "option country 'CN'" files/etc/config/wireless)" -eq 2 ] \
+  || { echo "ERROR: both radios must set country CN"; exit 1; }
+[ "$(grep -c "option key '25001923'" files/etc/config/wireless)" -eq 2 ] \
+  || { echo "ERROR: both WiFi APs must use the WPA2 password"; exit 1; }
+grep -q "option encryption 'psk2'" files/etc/config/wireless \
+  || { echo "ERROR: WiFi APs must not be open (encryption none)"; exit 1; }
+grep -q "option timezone 'CST-8'" files/etc/config/system \
+  || { echo "ERROR: system timezone must be POSIX CST-8 (UTC+8)"; exit 1; }
+grep -q "cn.ntp.org.cn" files/etc/config/system \
+  || { echo "ERROR: NTP must use a China-reachable server"; exit 1; }
 # MT76 reads MAC from inline EEPROM, ignoring wifi-device macaddr; patch it too
 MAC2G_HEX=$(echo "$MAC2G" | tr ':' ' ' | tr 'A-Z' 'a-z')
 MAC5G_HEX=$(echo "$MAC5G" | tr ':' ' ' | tr 'A-Z' 'a-z')

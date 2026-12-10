@@ -1,10 +1,13 @@
 #!/bin/sh
-# ubihealthd is kept DISABLED per the earlier decision ("ubihealthd has no
-# use, remove it"). Note: with the fix9 switch to UBI/UBIFS it would now
-# have a real job (periodic UBI volume health scans). To enable it, simply
-# delete this file before building - the package itself is still present.
-#
-# The script self-deletes after uci-defaults completes.
+# China-localisation defaults (first boot only, then self-delete):
+#  1. /etc/TZ = CST-8  (POSIX UTC+8, no zoneinfo package required).
+#     Without this, busybox/glibc fall back to UTC and log/date are 8h off.
+#  2. ubihealthd stays DISABLED per earlier decision.
+#     With fix9 UBI/UBIFS it could do periodic health scans; to enable it,
+#     delete this file before building - the package itself is still present.
+
+# POSIX TZ works without /usr/share/zoneinfo/*, which this image lacks.
+printf 'CST-8\n' > /etc/TZ
 
 for svc in ubihealthd; do
 	if [ -x "/etc/init.d/$svc" ]; then

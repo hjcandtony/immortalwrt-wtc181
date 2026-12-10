@@ -1,7 +1,15 @@
-# TP-Link WTC181 ImmortalWrt 定制固件（fix10 · UBI 自愈版 · 双镜像）
+# TP-Link WTC181 ImmortalWrt 定制固件（fix11 · UBI 自愈版 · 双镜像 · 中国本地化）
 
 目标：可持久化配置、且**坏块出现在任意位置都能自愈**的正式固件。
 UBI/UBIFS 根（单一 autoresize `rootfs` volume），带 LuCI Web 管理界面，改配置重启不丢。**双镜像**：`breed.bin` 走 Breed 刷（覆盖），`sysupgrade.bin` 走系统内刷（保留配置）。
+
+fix11 相对 fix10 的核心变化（中国本地化，4 项，均在源码层且带编译期校验）：
+1. **无线国家码 `country 'CN'`**（两个 radio）：从世界安全模式 `country 00` 切到中国法规域，5G 的 161/165、2G 的 12/13 恢复可选，发射功率按国内法规。
+2. **WiFi 默认 WPA2-PSK**：`encryption psk2` + `key 12345678`，不再是无密码开放网络。
+3. **时区 `CST-8`（POSIX UTC+8）**：不依赖未打包的 zoneinfo，`/etc/TZ` 由 `98-wtc181-defaults` 首启写入，解决 date/日志慢 8 小时。
+4. **NTP 换国内源**：`ntp.aliyun.com` + `cn.ntp.org.cn`，移除国内不可达的 `time.google.com`。
+
+注：5G 的 52–144 仍由 LuCI 前端过滤（MT7915 AP 不支持 DFS），与 `country CN` 无关。
 
 fix10 相对 fix9 的核心变化：**同一套参数产出两个固件**——裸 `breed.bin` 给 Breed、标准 `sysupgrade-tar` 给系统内刷机（配套 `platform.sh` 支持 wtc181 的 `nand_do_upgrade`）；清理 `ipsec-vpnd` 启动报错。
 fix9 相对 fix8 的核心变化：**放弃 squashfs+jffs2 overlay，改用 UBI/UBIFS**。
