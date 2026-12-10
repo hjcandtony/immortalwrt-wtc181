@@ -117,6 +117,9 @@ jobs:
           chmod +x openwrt/files/etc/uci-defaults/98-wtc181-defaults 2>/dev/null || true
           chmod +x openwrt/files/etc/init.d/wtc181-netled 2>/dev/null || true
           chmod +x openwrt/files/usr/bin/wtc181-netled 2>/dev/null || true
+          # Snapshot feature: CGI + CLI must be executable or LuCI buttons fail.
+          chmod +x openwrt/files/www/cgi-bin/wtc181-snapshot 2>/dev/null || true
+          chmod +x openwrt/files/usr/bin/wtc181-snapshot 2>/dev/null || true
           for f in files/etc/init.d/wtc181-netled files/usr/bin/wtc181-netled; do
             [ -f "$f" ] || { echo "ERROR: missing $f"; exit 1; }
           done
