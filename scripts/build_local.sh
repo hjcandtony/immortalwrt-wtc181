@@ -55,6 +55,9 @@ chmod +x files/etc/uci-defaults/99-vpn-default-off 2>/dev/null || true
 chmod +x files/etc/uci-defaults/98-wtc181-defaults 2>/dev/null || true
 chmod +x files/etc/init.d/wtc181-netled 2>/dev/null || true
 chmod +x files/usr/bin/wtc181-netled 2>/dev/null || true
+# Snapshot feature: CGI + CLI must be executable or LuCI buttons fail.
+chmod +x files/www/cgi-bin/wtc181-snapshot 2>/dev/null || true
+chmod +x files/usr/bin/wtc181-snapshot 2>/dev/null || true
 sed -i "s/__WIFI_MAC_2G__/$MAC2G/" files/etc/config/wireless
 sed -i "s/__WIFI_MAC_5G__/$MAC5G/" files/etc/config/wireless
 # WiFi 6 guard (BUILD-TIME ONLY): refuse to build if defaults are not HE.
