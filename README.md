@@ -1,7 +1,16 @@
-# TP-Link WTC181 ImmortalWrt 定制固件（fix15 · UBI 自愈版 · 双镜像 · 中国本地化）
+# TP-Link WTC181 ImmortalWrt 定制固件（fix16 · UBI 自愈版 · 双镜像 · 中国本地化）
 
 目标：可持久化配置、且**坏块出现在任意位置都能自愈**的正式固件。
 UBI/UBIFS 根（单一 autoresize `rootfs` volume），带 LuCI Web 管理界面，改配置重启不丢。**双镜像**：`breed.bin` 走 Breed 刷（覆盖），`sysupgrade.bin` 走系统内刷（保留配置）。
+
+## fix16 相对 fix15 的唯一变化（修复 fix15 编译在"验证产物"阶段失败）
+
+fix15 用 GitHub Actions 编译到最后一步 `Verify artifacts (two images)` 失败：
+`ERROR: could not read compat_version from image CONTROL`。原因是 fix15 加的断言从 sysupgrade-tar 的 `./CONTROL` 里读 `compat_version`，但 `./CONTROL` 是文件清单、不含该字段（metadata 在镜像 trailer 里），所以永远读到 `<unset>`，把本来正常的镜像误判为不可交付。
+
+fix16 **只删掉那条多余断言**（build.yml），不改任何编译参数：
+- compat_version 由编译配置保证 1.0（device.mk 去掉 dsa-migration → upstream 默认回落 1.0），运行系统 UCI 也钉在 1.0，两边天然一致，无需运行时断言。
+- 固件功能、分区、WiFi/VPN/VLAN(NAT 用的 kmod-8021q 保留)、NTP 等与 fix15 完全相同。
 
 ## fix15 相对 fix14 的核心变化（系统内 Web 升级修复 + 精简，以本节为准）
 
