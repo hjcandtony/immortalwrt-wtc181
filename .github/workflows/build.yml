@@ -96,6 +96,28 @@ jobs:
                  openwrt/target/linux/ramips/image/mt7621.mk; then
             cat patches/wtc181-device.mk >> openwrt/target/linux/ramips/image/mt7621.mk
           fi
+          # FIX12: upstream tplink_wtc181 includes $(Device/dsa-migration),
+          # which stamps compat_version=1.1 into the sysupgrade metadata and
+          # makes fwtool reject an in-system upgrade with config kept
+          # (running system reads 1.0 because its UCI has no compat_version;
+          # 1.0 vs 1.1 => "Config cannot be migrated from swconfig to DSA").
+          # This board has ALWAYS been DSA - there is no swconfig->DSA
+          # migration here, so the marker is plain wrong. Strip it from the
+          # tplink_wtc181 device block so metadata compat_version falls back
+          # to 1.0 and sysupgrade -k / LuCI "keep config" works out of the box.
+          awk '
+            /^define Device\/tplink_wtc181$/ { inblk=1 }
+            inblk { gsub(/\$\(Device\/dsa-migration\)/, "") }
+            inblk && /^endef$/ { inblk=0 }
+            { print }
+          ' openwrt/target/linux/ramips/image/mt7621.mk \
+            > openwrt/target/linux/ramips/image/mt7621.mk.new
+          mv openwrt/target/linux/ramips/image/mt7621.mk.new \
+             openwrt/target/linux/ramips/image/mt7621.mk
+          awk '/^define Device\/tplink_wtc181$/,/^endef$/' \
+            openwrt/target/linux/ramips/image/mt7621.mk \
+            | grep -q 'dsa-migration' \
+            && { echo "ERROR: dsa-migration still present on wtc181"; exit 1; }
           # Replace the stock ramips platform.sh with one that sends
           # tplink,wtc181 through the standard nand_do_upgrade path. This is
           # what makes the sysupgrade-tar image flashable from inside the
@@ -284,6 +306,22 @@ jobs:
             echo "ERROR: sysupgrade image suspiciously small ($SSZ bytes)"
             exit 1
           fi
+          # FIX12 guard: extract CONTROL from the sysupgrade-tar and assert
+          # compat_version is 1.0 (NOT 1.1). If upstream changed the dsa
+          # mechanism and our strip failed, metadata would say 1.1 and the
+          # image would be rejected on in-system upgrade with config kept.
+          CTRL=$(mktemp)
+          if tar xzf "$SYSU" -O ./CONTROL > "$CTRL" 2>/dev/null; then :; else
+            tar xf "$SYSU" -O ./CONTROL > "$CTRL" 2>/dev/null || true
+          fi
+          IMG_COMPAT=$(grep -o '"compat_version"[[:space:]]*:[[:space:]]*"[^"]*"' "$CTRL" \
+                       | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
+          echo "image compat_version = ${IMG_COMPAT:-<unset>}"
+          if [ -n "$IMG_COMPAT" ] && [ "$IMG_COMPAT" != "1.0" ]; then
+            echo "ERROR: metadata compat_version=$IMG_COMPAT (expected 1.0); in-system keep-config upgrade would be rejected"
+            exit 1
+          fi
+          rm -f "$CTRL"
           echo "sysupgrade=$SYSU" >> "$GITHUB_OUTPUT"
           echo "sysupgrade_md5=$(md5sum "$SYSU" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "Verified SYSUPGRADE: $SYSU ($SSZ bytes)"
