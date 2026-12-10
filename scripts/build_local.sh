@@ -40,6 +40,23 @@ fi
 if ! grep -q 'define Device/tplink_wtc181' target/linux/ramips/image/mt7621.mk; then
   cat "$ROOT/patches/wtc181-device.mk" >> target/linux/ramips/image/mt7621.mk
 fi
+# FIX12: strip upstream $(Device/dsa-migration) from the wtc181 block. It
+# stamps compat_version=1.1 into metadata and makes in-system upgrades that
+# keep config fail (running system reads 1.0). This board is DSA-only, so the
+# swconfig->DSA marker is wrong. Without it, compat_version falls back to 1.0
+# on both sides and "keep config" sysupgrade works directly.
+awk '
+  /^define Device\/tplink_wtc181$/ { inblk=1 }
+  inblk { gsub(/\$\(Device\/dsa-migration\)/, "") }
+  inblk && /^endef$/ { inblk=0 }
+  { print }
+' target/linux/ramips/image/mt7621.mk \
+  > target/linux/ramips/image/mt7621.mk.new
+mv target/linux/ramips/image/mt7621.mk.new target/linux/ramips/image/mt7621.mk
+awk '/^define Device\/tplink_wtc181$/,/^endef$/' \
+  target/linux/ramips/image/mt7621.mk \
+  | grep -q 'dsa-migration' \
+  && { echo "ERROR: dsa-migration still present on wtc181"; exit 1; }
 # wtc181 must go through nand_do_upgrade so the sysupgrade-tar image works
 # from inside the running system. CI_* defaults (kernel/ubi/rootfs) match DTS.
 cp "$ROOT/patches/platform.sh" \

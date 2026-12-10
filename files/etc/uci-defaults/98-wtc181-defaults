@@ -9,6 +9,15 @@
 # POSIX TZ works without /usr/share/zoneinfo/*, which this image lacks.
 printf 'CST-8\n' > /etc/TZ
 
+# FIX12: pin the running system's compat_version to 1.0 so it matches this
+# image metadata. The upstream dsa-migration marker (compat 1.1) is stripped
+# at build time; this makes in-system "keep config" upgrades pass the fwtool
+# check (1.0 == 1.0) with no need for -n or manual uci commands.
+uci -q get system.@system[0].compat_version >/dev/null 2>&1 || {
+	uci set system.@system[0].compat_version='1.0'
+	uci commit system
+}
+
 for svc in ubihealthd; do
 	if [ -x "/etc/init.d/$svc" ]; then
 		"/etc/init.d/$svc" disable >/dev/null 2>&1

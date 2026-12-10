@@ -1,11 +1,16 @@
-# TP-Link WTC181 ImmortalWrt 定制固件（fix11 · UBI 自愈版 · 双镜像 · 中国本地化）
+# TP-Link WTC181 ImmortalWrt 定制固件（fix12 · UBI 自愈版 · 双镜像 · 中国本地化）
 
 目标：可持久化配置、且**坏块出现在任意位置都能自愈**的正式固件。
 UBI/UBIFS 根（单一 autoresize `rootfs` volume），带 LuCI Web 管理界面，改配置重启不丢。**双镜像**：`breed.bin` 走 Breed 刷（覆盖），`sysupgrade.bin` 走系统内刷（保留配置）。
 
+fix12 相对 fix11 的核心变化（修复系统内升级刷不进去）：
+1. **移除上游 `$(Device/dsa-migration)` 标记**：上游 tplink_wtc181 设备定义带 dsa-migration，会给 sysupgrade metadata 打上 `compat_version=1.1`；而运行系统 UCI 无此字段、fwtool 读到 `1.0`，`1.0 != 1.1` 且保留配置时直接被拒（`Config cannot be migrated from swconfig to DSA`），强制更新 `-F` 也无法绕过该项。本板从一开始就是 DSA、无 swconfig→DSA 迁移，该标记是错误的。编译期在 mt7621.mk 的 wtc181 块内剔除它，metadata compat 回落 1.0，`sysupgrade.bin` 系统内刷 + 保留配置可直接升级成功。
+2. **uci-defaults 显式写 `compat_version='1.0'`**：新系统 UCI 带明确值，长期与 metadata 1.0 对齐，杜绝再次出现版本不匹配。
+3. 编译脚本（build.yml / build_local.sh）加断言确认 wtc181 块内无 dsa-migration，防回退。
+
 fix11 相对 fix10 的核心变化（中国本地化，4 项，均在源码层且带编译期校验）：
 1. **无线国家码 `country 'CN'`**（两个 radio）：从世界安全模式 `country 00` 切到中国法规域，5G 的 161/165、2G 的 12/13 恢复可选，发射功率按国内法规。
-2. **WiFi 默认 WPA2-PSK**：`encryption psk2` + `key 12345678`，不再是无密码开放网络。
+2. **WiFi 默认 WPA2-PSK**：`encryption psk2` + `key 25001923`，不再是无密码开放网络。
 3. **时区 `CST-8`（POSIX UTC+8）**：不依赖未打包的 zoneinfo，`/etc/TZ` 由 `98-wtc181-defaults` 首启写入，解决 date/日志慢 8 小时。
 4. **NTP 换国内源**：`ntp.aliyun.com` + `cn.ntp.org.cn`，移除国内不可达的 `time.google.com`。
 
