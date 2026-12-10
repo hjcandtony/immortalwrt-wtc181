@@ -126,6 +126,18 @@ jobs:
             || { echo "ERROR: 2.4G default must be HE20 (WiFi 6)"; exit 1; }
           grep -q "option htmode 'HE80'" openwrt/files/etc/config/wireless \
             || { echo "ERROR: 5G default must be HE80 (WiFi 6)"; exit 1; }
+          # China localisation guard (fix11): keep regulatory domain CN,
+          # WPA2 password and POSIX timezone from silently reverting.
+          [ "$(grep -c "option country 'CN'" openwrt/files/etc/config/wireless)" -eq 2 ] \
+            || { echo "ERROR: both radios must set country CN"; exit 1; }
+          [ "$(grep -c "option key '25001923'" openwrt/files/etc/config/wireless)" -eq 2 ] \
+            || { echo "ERROR: both WiFi APs must use the WPA2 password"; exit 1; }
+          grep -q "option encryption 'psk2'" openwrt/files/etc/config/wireless \
+            || { echo "ERROR: WiFi APs must not be open (encryption none)"; exit 1; }
+          grep -q "option timezone 'CST-8'" openwrt/files/etc/config/system \
+            || { echo "ERROR: system timezone must be POSIX CST-8 (UTC+8)"; exit 1; }
+          grep -q "cn.ntp.org.cn" openwrt/files/etc/config/system \
+            || { echo "ERROR: NTP must use a China-reachable server"; exit 1; }
           # MT76 ignores the wifi-device macaddr and reads the MAC from
           # inline EEPROM instead, so patch the eeprom bytes too. Otherwise
           # the AP BSSID stays at the default regardless of the UCI value.
