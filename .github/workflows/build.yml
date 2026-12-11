@@ -301,14 +301,14 @@ jobs:
             echo "ERROR: sysupgrade image suspiciously small ($SSZ bytes)"
             exit 1
           fi
-          # FIX16: compat_version is guaranteed 1.0 at BUILD time:
-          # wtc181-device.mk omits $(Device/dsa-migration), and upstream
-          # image-commands.mk defaults compat_version to 1.0 when the device
-          # sets none. The running system UCI is pinned to 1.0 too. So the
-          # two sides always match and in-system keep-config upgrades pass.
-          # The FIX15 "read ./CONTROL and require 1.0" guard was REMOVED:
-          # ./CONTROL is a file manifest with no compat_version, so it always
-          # read <unset> and falsely failed the build. No redundant assertion.
+          # FIX18: compat_version is unified at 1.1 across ALL upgrade paths:
+          # wtc181-device.mk keeps $(Device/nand), which inherits
+          # $(Device/dsa-migration) and stamps 1.1 into the image metadata.
+          # 98-wtc181-defaults pins the running system UCI to 1.1 on first
+          # boot, so fresh installs, in-system keep-config upgrades and
+          # later firmware-to-firmware upgrades all compare 1.1 == 1.1 and
+          # pass. The old FIX15 "./CONTROL require 1.0" guard was REMOVED:
+          # ./CONTROL is a file manifest with no compat_version field.
           echo "sysupgrade=$SYSU" >> "$GITHUB_OUTPUT"
           echo "sysupgrade_md5=$(md5sum "$SYSU" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "Verified SYSUPGRADE: $SYSU ($SSZ bytes)"
