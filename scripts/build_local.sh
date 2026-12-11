@@ -40,9 +40,9 @@ fi
 if ! grep -q 'define Device/tplink_wtc181' target/linux/ramips/image/mt7621.mk; then
   cat "$ROOT/patches/wtc181-device.mk" >> target/linux/ramips/image/mt7621.mk
 fi
-# FIX15: wtc181-device.mk omits $(Device/dsa-migration) so image metadata
-# compat_version = 1.0, matching the running system UCI set by
-# 98-wtc181-defaults. In-system keep-config upgrades then pass without force.
+# FIX18: image metadata compat_version = 1.1 (via $(Device/nand) inheriting
+# dsa-migration), matching the running system UCI set by 98-wtc181-defaults.
+# All upgrade paths compare 1.1 == 1.1 and pass without force.
 # wtc181 must go through nand_do_upgrade so the sysupgrade-tar image works
 # from inside the running system. CI_* defaults (kernel/ubi/rootfs) match DTS.
 cp "$ROOT/patches/platform.sh" \

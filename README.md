@@ -1,7 +1,14 @@
-# TP-Link WTC181 ImmortalWrt 定制固件（fix16 · UBI 自愈版 · 双镜像 · 中国本地化）
+# TP-Link WTC181 ImmortalWrt 定制固件（fix18 · UBI 自愈版 · 双镜像 · 中国本地化 · 快照 · 升级全链路统一）
 
 目标：可持久化配置、且**坏块出现在任意位置都能自愈**的正式固件。
 UBI/UBIFS 根（单一 autoresize `rootfs` volume），带 LuCI Web 管理界面，改配置重启不丢。**双镜像**：`breed.bin` 走 Breed 刷（覆盖），`sysupgrade.bin` 走系统内刷（保留配置）。
+
+## fix18 相对 fix17 的变化（升级 compat 全链路统一 + README 版本更正）
+- **升级永不报错**：把 `98-wtc181-defaults` 里 `compat_version` 从 `1.0` 改为 `1.1`。镜像 metadata 由 `$(Device/nand)` 继承 dsa-migration 已是 `1.1`，本机 UCI 也是 `1.1`，三者统一。本机升级、新固件升本机、新固件升新固件，全部 `1.1 → 1.1`，不再出现 `(1.0→1.1)` 红字，也无需 `IGNORE_MINOR_COMPAT`/`-n` 丢配置。
+- 同步更正 `wtc181-device.mk` / `build.yml` / `build_local.sh` 中描述旧 1.0 的注释，源码内部一致；无编译断言拦截。
+- 保留 fix17 全部内容：Web「备份与更新」页内的快照功能（初始化基线 / 创建 / 恢复 / 删除 / 上限 1-99 / 跨升级保留）、主题与语言下拉、无 mtdblock、CGI 与脚本 chmod。
+- README 标题从 fix16 更正为 fix18（此前遗留旧标题导致仓库页面显示错版本）。
+- 新系统首次进「备份与更新」需先点一次「初始化基线」，再创建快照才有恢复按钮。
 
 ## fix16 相对 fix15 的唯一变化（修复 fix15 编译在"验证产物"阶段失败）
 

@@ -15,14 +15,15 @@ printf 'CST-8\n' > /etc/TZ
 # login, so set a password via LuCI/serial before using SSH.
 passwd -d root >/dev/null 2>&1 || true
 
-# FIX15: keep the running system's compat_version at 1.0, matching the
-# sysupgrade metadata of every WTC181 image we build. dsa-migration was
-# removed from wtc181-device.mk (this board was always DSA, never swconfig),
-# so images no longer carry the wrong 1.1 stamp. fwtool compares the running
-# UCI value against the new image metadata; both are 1.0, so in-system
-# "keep config" upgrades pass WITHOUT --ignore-minor-compat-version.
-# Pin it explicitly so a stray 1.1 from an older image gets corrected.
-uci set system.@system[0].compat_version='1.0'
+# FIX18: keep the running system's compat_version at 1.1, matching the
+# sysupgrade metadata of every WTC181 image we build. wtc181-device.mk keeps
+# $(Device/nand), which inherits dsa-migration and stamps 1.1 into the image
+# metadata. fwtool compares the running UCI value against the new image
+# metadata; both are 1.1, so EVERY in-system "keep config" upgrade passes
+# WITHOUT --ignore-minor-compat-version. Pin it explicitly so a stray 1.0
+# from an older image gets corrected. This is the single source of truth;
+# the running unit, fresh installs and all later upgrades stay on 1.1.
+uci set system.@system[0].compat_version='1.1'
 uci commit system
 
 for svc in ubihealthd; do
