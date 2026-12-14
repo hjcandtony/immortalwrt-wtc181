@@ -29,6 +29,16 @@ cd openwrt
 ./scripts/feeds update -a
 ./scripts/feeds install -a
 
+# FIX20: force LuCI to invalidate the browser JS cache on each build.
+# luci.js derives ?v= from the luci source revision; if the revision is
+# unchanged, browsers reuse the cached wireless.js and the new
+# "双频合一" button never shows up. Patch luci-base source BEFORE make so the
+# cache-bust tag is compiled into the image.
+LUCI_JS=feeds/luci/modules/luci-base/htdocs/luci-static/resources/luci.js
+[ -f "$LUCI_JS" ] || { echo "ERROR: luci.js source not found for cache-bust"; exit 1; }
+sed -i -E "s/setenv[.]resource_version[[:space:]]*=[[:space:]]*m\[2\];/setenv.resource_version = m[2] ? m[2] + '-wtc181fix20' : 'wtc181fix20';/" "$LUCI_JS"
+grep -q 'wtc181fix20' "$LUCI_JS" || { echo "ERROR: luci.js cache-bust patch failed"; exit 1; }
+
 cp "$ROOT/patches/mt7621_tplink_wtc181.dts" \
    target/linux/ramips/dts/mt7621_tplink_wtc181.dts
 # master mt7621 FEATURES has no "ubifs" -> USES_UBIFS unset -> defconfig

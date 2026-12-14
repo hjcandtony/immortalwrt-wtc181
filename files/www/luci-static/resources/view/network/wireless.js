@@ -1,16 +1,22 @@
 'use strict';'require view';'require dom';'require poll';'require fs';'require ui';'require rpc';'require uci';'require form';'require network';'require firewall';'require tools.widgets as widgets';'require uqr';const isReadonlyView=!L.hasViewPermission();function __wtcSmartRender(box){
   function req(a){return fetch(L.env.cgi_base+'/wtc181-smartwifi?action='+encodeURIComponent(a),{credentials:'same-origin'}).then(function(r){return r.json();});}
   function note(t,e){ui.addNotification(null,E('p',{'class':e?'alert-message error':'alert-message'},t));}
+  var on=false;
   function act(a){ui.showModal(_('请稍候…'),[E('p',{'class':'spinning'},_('处理中…'))]);return req(a).then(function(r){ui.hideModal();note(r&&r.msg?r.msg:(r&&r.ok?_('完成'):_('失败')),!(r&&r.ok));if(r&&r.ok)setTimeout(function(){location.reload();},900);}).catch(function(err){ui.hideModal();note(String(err),true);});}
   box.appendChild(E('h3',{},_('双频合一（优先 5G）')));
+  var info=E('p',{'class':'alert-message'},_('正在读取状态…'));
+  box.appendChild(info);
+  var btn=E('button',{'class':'cbi-button cbi-button-action important'},on?_('关闭双频合一（恢复独立 WiFi）'):_('开启双频合一（优先 5G）'));
+  btn.addEventListener('click',function(){act(on?'off':'on');});
+  box.appendChild(E('div',{'class':'cbi-section-actions'},[btn]));
   return req('status').then(function(st){
-    st=st||{};var on=st.enabled==1;
-    box.appendChild(E('p',{'class':'alert-message'},_('当前：%s ｜ 2.4G SSID：%s ｜ 5G SSID：%s').format(on?_('已开启（两个频段同一名称，设备通常优先连 5G）'):_('已关闭（两个独立 WiFi）'),st.ssid2g||'-',st.ssid5g||'-')));
-    var bar=E('div',{'class':'cbi-section-actions'});
-    bar.appendChild(E('button',{'class':'cbi-button '+(on?'cbi-button-negative':'cbi-button-action important'),'click':function(){act(on?'off':'on');}},on?_('关闭双频合一（恢复独立 WiFi）'):_('开启双频合一（优先 5G）')));
-    box.appendChild(bar);
-  }).catch(function(err){box.appendChild(E('p',{'class':'alert-message error'},String(err)));});
+    st=st||{};on=st.enabled==1;
+    dom.content(info,_('当前：%s ｜ 2.4G SSID：%s ｜ 5G SSID：%s').format(on?_('已开启（两个频段同一名称，设备通常优先连 5G）'):_('已关闭（两个独立 WiFi）'),st.ssid2g||'-',st.ssid5g||'-'));
+    btn.className='cbi-button '+(on?'cbi-button-negative':'cbi-button-action important');
+    btn.textContent=on?_('关闭双频合一（恢复独立 WiFi）'):_('开启双频合一（优先 5G）');
+  }).catch(function(err){dom.content(info,_('读取状态失败：%s').format(String(err)));});
 }
+
 function count_changes(section_id){const changes=ui.changes.changes?.wireless;if(!Array.isArray(changes))return 0;return changes.reduce((count,[,id])=>count+(id===section_id),0);}
 function render_radio_badge(radioDev){return E('span',{'class':'ifacebadge'},[E('img',{'src':L.resource('icons/wifi%s.svg').format(radioDev.isUp()?'':'_disabled')}),' ',radioDev.getName()]);}
 function buildSVGQRCode(data,code,options,dummy=false){const opts={pixelSize:4,whiteColor:'white',blackColor:'black',ecc:'M',...options};const svg=uqr.renderSVG(data,opts);if(dummy)
