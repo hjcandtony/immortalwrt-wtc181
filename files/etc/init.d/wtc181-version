@@ -1,0 +1,45 @@
+#!/bin/sh /etc/rc.common
+# FIX22: publish our own firmware version into /etc/openwrt_release so the
+# LuCI overview page ("Firmware Version") shows it, e.g. "WTC181 v1.1".
+# Runs on EVERY boot (not a one-shot uci-default), so an in-system upgrade
+# that keeps config still refreshes the displayed version to the new image's
+# value. The version number's single source of truth is /etc/wtc181-version,
+# which is part of the firmware image and therefore changes on each build.
+START=95
+USE_PROCD=0
+
+VFILE=/etc/wtc181-version
+RELEASE=/etc/openwrt_release
+
+start() {
+	local ver desc rev base
+	ver=$(cat "$VFILE" 2>/dev/null | tr -d ' \r\n')
+	[ -n "$ver" ] || ver="0.0"
+
+	# Keep the upstream revision in the description for traceability.
+	rev=$(sed -n "s/^DISTRIB_REVISION='\(.*\)'/\1/p" "$RELEASE" 2>/dev/null)
+	if [ -n "$rev" ]; then
+		desc="WTC181 v$ver ($rev)"
+	else
+		desc="WTC181 v$ver"
+	fi
+
+	# Replace DISTRIB_DESCRIPTION once (idempotent across reboots).
+	if [ -f "$RELEASE" ]; then
+		if grep -q '^DISTRIB_DESCRIPTION=' "$RELEASE"; then
+			sed -i "s|^DISTRIB_DESCRIPTION=.*|DISTRIB_DESCRIPTION='$desc'|" "$RELEASE"
+		else
+			printf "DISTRIB_DESCRIPTION='%s'\n" "$desc" >> "$RELEASE"
+		fi
+		# Also expose the plain version in DISTRIB_RELEASE for clarity.
+		sed -i "s|^DISTRIB_RELEASE=.*|DISTRIB_RELEASE='$ver'|" "$RELEASE"
+
+		# rpcd caches /etc/openwrt_release; restart it so `ubus system board`
+		# (what the LuCI overview reads) picks up the new version immediately.
+		/etc/init.d/rpcd restart >/dev/null 2>&1 || true
+	fi
+}
+
+boot() {
+	start
+}

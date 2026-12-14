@@ -1,7 +1,9 @@
-# WTC181 定制固件（ImmortalWrt）— fix20
+# WTC181 定制固件（ImmortalWrt）— fix23
 
-> fix20 修复：双频合一按钮在升级后因浏览器缓存旧页面而不显示的问题。
-> 本次同时加固：按钮现在无条件显示（不再依赖后台状态查询成功），并在编译时刷新 LuCI 资源版本号，确保升级后强制加载新页面。
+> fix23 修复：编译校验报「platform.sh has NO wtc181 upgrade branch」导致编译失败的问题。
+> 根因：原来只把 platform.sh 复制到 `package/base-files/`，被 ImmortalWrt 的 ramips target 自带版本覆盖，进不了最终 rootfs。现在改放到 `files/lib/upgrade/platform.sh`（最高优先级覆盖），与 smartwifi 等文件走同一机制，确保 wtc181 升级分支真正进入固件。
+> 固件版本升为 `1.1`；浏览器缓存标记改为随版本号变化（`wtc181-v1.1`），以后版本一变浏览器自动强制刷新，版本号和按钮不会被旧缓存藏住。
+> 沿用 fix21 的编译后强制校验：定制文件、wtc181 升级分支、compat 1.1、缓存标记、版本号缺任意一项直接编译失败。
 
 ## 适用机型
 - TP-Link WTC181（及同硬件的中国联通 WUC181）
@@ -23,6 +25,10 @@
 1. 首次刷机 / 救砖：用 Breed 刷 `*-breed.bin`（覆盖配置）。
 2. 日常升级：系统「备份与更新」页上传 `*-sysupgrade.bin`，勾选保留配置。
 3. 两个固件通道不同，勿混用：Breed 只刷 breed.bin，系统内只刷 sysupgrade.bin。
+
+## 查看 / 修改固件版本
+- 进 Web「系统 → 概览」，「Firmware Version」一栏显示 `WTC181 vX.Y / ...`，X.Y 就是下面的版本号。
+- 要升级版本号：改文件 `files/etc/wtc181-version`（如 `1.1` 改成 `1.2`），重新编译刷入即可；缓存标记会随版本号自动变化，系统内升级保留配置后浏览器会自动刷新显示新版本。
 
 ## 首次使用
 - 进 Web 后先设 root 密码。
