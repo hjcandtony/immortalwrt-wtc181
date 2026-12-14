@@ -120,6 +120,9 @@ jobs:
           # Snapshot feature: CGI + CLI must be executable or LuCI buttons fail.
           chmod +x openwrt/files/www/cgi-bin/wtc181-snapshot 2>/dev/null || true
           chmod +x openwrt/files/usr/bin/wtc181-snapshot 2>/dev/null || true
+          # Dual-band "prefer 5G" toggle: CGI + CLI must be executable.
+          chmod +x openwrt/files/www/cgi-bin/wtc181-smartwifi 2>/dev/null || true
+          chmod +x openwrt/files/usr/bin/wtc181-smartwifi 2>/dev/null || true
           for f in files/etc/init.d/wtc181-netled files/usr/bin/wtc181-netled; do
             [ -f "$f" ] || { echo "ERROR: missing $f"; exit 1; }
           done
