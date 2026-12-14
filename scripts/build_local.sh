@@ -39,6 +39,18 @@ LUCI_JS=feeds/luci/modules/luci-base/htdocs/luci-static/resources/luci.js
 sed -i -E "s/setenv[.]resource_version[[:space:]]*=[[:space:]]*m\[2\];/setenv.resource_version = m[2] ? m[2] + '-wtc181fix20' : 'wtc181fix20';/" "$LUCI_JS"
 grep -q 'wtc181fix20' "$LUCI_JS" || { echo "ERROR: luci.js cache-bust patch failed"; exit 1; }
 
+# FIX22: inject our firmware version into the LuCI overview page.
+# procd caches boardinfo.release at boot, so editing /etc/openwrt_release is
+# not enough; baking the version into the view JS is deterministic and a new
+# image carries a new JS showing the new version after in-system upgrades.
+FWVER=$(cat "$ROOT/files/etc/wtc181-version" | tr -d ' \r\n')
+echo "$FWVER" | grep -qE '^[0-9]+\.[0-9]+$' || { echo "ERROR: invalid wtc181-version '$FWVER' (want like 1.0)"; exit 1; }
+SYSJS=$(find feeds/luci -path '*/luci-static/resources/view/status/include/10_system.js' -print -quit)
+[ -n "$SYSJS" ] || { echo "ERROR: cannot find luci 10_system.js to inject version"; exit 1; }
+sed -i "s|_('Firmware Version'),|_('Firmware Version'),'WTC181 v${FWVER} / '+|" "$SYSJS"
+grep -q "WTC181 v${FWVER}" "$SYSJS" || { echo "ERROR: version injection into overview JS failed"; exit 1; }
+echo "Overview will show: WTC181 v${FWVER}"
+
 cp "$ROOT/patches/mt7621_tplink_wtc181.dts" \
    target/linux/ramips/dts/mt7621_tplink_wtc181.dts
 # master mt7621 FEATURES has no "ubifs" -> USES_UBIFS unset -> defconfig
@@ -64,6 +76,7 @@ chmod +x files/etc/hotplug.d/firmware/11-mt76-caldata
 chmod +x files/etc/uci-defaults/99-vpn-default-off 2>/dev/null || true
 chmod +x files/etc/uci-defaults/98-wtc181-defaults 2>/dev/null || true
 chmod +x files/etc/init.d/wtc181-netled 2>/dev/null || true
+chmod +x files/etc/init.d/wtc181-version 2>/dev/null || true
 chmod +x files/usr/bin/wtc181-netled 2>/dev/null || true
 # Snapshot feature: CGI + CLI must be executable or LuCI buttons fail.
 chmod +x files/www/cgi-bin/wtc181-snapshot 2>/dev/null || true

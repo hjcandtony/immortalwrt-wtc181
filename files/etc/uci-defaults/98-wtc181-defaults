@@ -26,6 +26,14 @@ passwd -d root >/dev/null 2>&1 || true
 uci set system.@system[0].compat_version='1.1'
 uci commit system
 
+# FIX22: enable the firmware-version publisher service so the LuCI overview
+# shows our custom version (WTC181 v1.x). Enabling once here is enough: the
+# enabled state lives in the preserved /etc/rc.d and survives later upgrades.
+if [ -x /etc/init.d/wtc181-version ]; then
+	/etc/init.d/wtc181-version enable >/dev/null 2>&1 || true
+	/etc/init.d/wtc181-version boot >/dev/null 2>&1 || true
+fi
+
 for svc in ubihealthd; do
 	if [ -x "/etc/init.d/$svc" ]; then
 		"/etc/init.d/$svc" disable >/dev/null 2>&1

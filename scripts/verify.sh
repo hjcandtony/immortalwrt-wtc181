@@ -33,6 +33,38 @@ case "$MODE" in
     ;;
 esac
 
+# ---- FIX21: verify compiled rootfs actually contains our custom files ----
+# Refuse to accept a stale image that "built OK" but has none of the features.
+ROOTFS_LOCAL=$(find "$ROOT/openwrt/build_dir/target-mipsel_24kc_musl" -maxdepth 1 -type d -name 'root-*' -print -quit)
+[ -n "$ROOTFS_LOCAL" ] || { echo "ERROR: cannot locate compiled rootfs dir"; exit 1; }
+for f in \
+  usr/bin/wtc181-smartwifi \
+  www/cgi-bin/wtc181-smartwifi \
+  etc/config/wtc181-smartwifi \
+  www/cgi-bin/wtc181-snapshot \
+  usr/bin/wtc181-snapshot \
+  www/luci-static/resources/view/network/wireless.js \
+  etc/init.d/wtc181-version \
+  etc/wtc181-version; do
+  [ -f "$ROOTFS_LOCAL/$f" ] || { echo "ERROR: $f missing from compiled rootfs"; exit 1; }
+done
+grep -q 'tplink,wtc181' "$ROOTFS_LOCAL/lib/upgrade/platform.sh" \
+  || { echo "ERROR: platform.sh in compiled rootfs lacks wtc181 upgrade branch"; exit 1; }
+grep -q '__wtcSmartRender' "$ROOTFS_LOCAL/www/luci-static/resources/view/network/wireless.js" \
+  || { echo "ERROR: wireless.js in compiled rootfs lacks smartwifi button"; exit 1; }
+grep -q "compat_version='1.1'" "$ROOTFS_LOCAL/etc/uci-defaults/98-wtc181-defaults" \
+  || { echo "ERROR: running-system compat_version not 1.1 - upgrade may be blocked"; exit 1; }
+FWVER=$(cat "$ROOTFS_LOCAL/etc/wtc181-version" 2>/dev/null | tr -d ' \r\n')
+echo "$FWVER" | grep -qE '^[0-9]+\.[0-9]+$' \
+  || { echo "ERROR: /etc/wtc181-version invalid (got '$FWVER'), expected like 1.0"; exit 1; }
+echo "Firmware display version: WTC181 v$FWVER"
+SYSJS_BUILT=$(find "$ROOTFS_LOCAL/www/luci-static/resources/view/status/include" -name '10_system.js' -print -quit)
+[ -n "$SYSJS_BUILT" ] || { echo "ERROR: overview JS 10_system.js missing from rootfs"; exit 1; }
+grep -q "WTC181 v${FWVER}" "$SYSJS_BUILT" \
+  || { echo "ERROR: overview JS does not show WTC181 v${FWVER}"; exit 1; }
+echo "OK: overview will display WTC181 v${FWVER}"
+echo "Custom files verified in compiled rootfs"
+
 # ---- sysupgrade mode: verify BOTH images ----
 BREED=$(find "$OUT" -type f -name '*tplink_wtc181*breed.bin' -print -quit)
 [ -n "$BREED" ] || { echo "ERROR: breed image not found"; exit 1; }
