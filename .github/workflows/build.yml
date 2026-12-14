@@ -118,17 +118,19 @@ jobs:
           # cached wireless.js and the new "双频合一" button never appears.
           # Patch the luci-base source BEFORE make so the tag is compiled into
           # the image (editing files after make cannot change the packed image).
+          FWVER=$(cat files/etc/wtc181-version | tr -d ' \r\n')
+          echo "$FWVER" | grep -qE '^[0-9]+\.[0-9]+$' || { echo "ERROR: invalid wtc181-version '$FWVER' (want like 1.1)"; exit 1; }
+          CACHE_TAG="wtc181-v${FWVER}"
           LUCI_JS=openwrt/feeds/luci/modules/luci-base/htdocs/luci-static/resources/luci.js
           [ -f "$LUCI_JS" ] || { echo "ERROR: luci.js source not found for cache-bust"; exit 1; }
-          sed -i -E "s/setenv[.]resource_version[[:space:]]*=[[:space:]]*m\[2\];/setenv.resource_version = m[2] ? m[2] + '-wtc181fix20' : 'wtc181fix20';/" "$LUCI_JS"
-          grep -q 'wtc181fix20' "$LUCI_JS" || { echo "ERROR: luci.js cache-bust patch failed"; exit 1; }
+          sed -i -E "s/setenv[.]resource_version[[:space:]]*=[[:space:]]*m\[2\];/setenv.resource_version = m[2] ? m[2] + '-$CACHE_TAG' : '$CACHE_TAG';/" "$LUCI_JS"
+          grep -q "$CACHE_TAG" "$LUCI_JS" || { echo "ERROR: luci.js cache-bust patch failed"; exit 1; }
+          echo "Cache-bust tag: $CACHE_TAG"
           # FIX22: inject our firmware version into the LuCI overview page so
           # "Firmware Version" reads "WTC181 vX.Y / ...". boardinfo.release is
           # cached by procd at boot, so patching /etc/openwrt_release alone is
           # not enough; baking the version into the view JS is deterministic
           # and survives in-system upgrades (new image => new JS => new version).
-          FWVER=$(cat files/etc/wtc181-version | tr -d ' \r\n')
-          echo "$FWVER" | grep -qE '^[0-9]+\.[0-9]+$' || { echo "ERROR: invalid wtc181-version '$FWVER' (want like 1.0)"; exit 1; }
           SYSJS=$(find openwrt/feeds/luci -path '*/luci-static/resources/view/status/include/10_system.js' -print -quit)
           [ -n "$SYSJS" ] || { echo "ERROR: cannot find luci 10_system.js to inject version"; exit 1; }
           sed -i "s|_('Firmware Version'),|_('Firmware Version'),'WTC181 v${FWVER} / '+|" "$SYSJS"
@@ -300,8 +302,9 @@ jobs:
           done
           grep -q 'tplink,wtc181' "$ROOTFS/lib/upgrade/platform.sh" \
             || { echo "ERROR: compiled platform.sh has NO wtc181 upgrade branch - upgrade would be broken"; exit 1; }
-          grep -q 'wtc181fix20' "$ROOTFS/www/luci-static/resources/luci.js" \
-            || { echo "ERROR: compiled luci.js has no cache-bust tag - buttons may be cached away"; exit 1; }
+          FWVER_B=$(cat "$ROOTFS/etc/wtc181-version" 2>/dev/null | tr -d ' \r\n')
+          grep -q "wtc181-v${FWVER_B}" "$ROOTFS/www/luci-static/resources/luci.js" \
+            || { echo "ERROR: compiled luci.js cache tag does not match firmware version $FWVER_B - buttons/version may be cached away"; exit 1; }
           grep -q '__wtcSmartRender' "$ROOTFS/www/luci-static/resources/view/network/wireless.js" \
             || { echo "ERROR: compiled wireless.js has no smartwifi button injection"; exit 1; }
           grep -q "compat_version='1.1'" "$ROOTFS/etc/uci-defaults/98-wtc181-defaults" \
