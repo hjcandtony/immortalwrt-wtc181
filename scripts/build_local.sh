@@ -34,17 +34,19 @@ cd openwrt
 # unchanged, browsers reuse the cached wireless.js and the new
 # "双频合一" button never shows up. Patch luci-base source BEFORE make so the
 # cache-bust tag is compiled into the image.
+FWVER=$(cat "$ROOT/files/etc/wtc181-version" | tr -d ' \r\n')
+echo "$FWVER" | grep -qE '^[0-9]+\.[0-9]+$' || { echo "ERROR: invalid wtc181-version '$FWVER' (want like 1.1)"; exit 1; }
+CACHE_TAG="wtc181-v${FWVER}"
 LUCI_JS=feeds/luci/modules/luci-base/htdocs/luci-static/resources/luci.js
 [ -f "$LUCI_JS" ] || { echo "ERROR: luci.js source not found for cache-bust"; exit 1; }
-sed -i -E "s/setenv[.]resource_version[[:space:]]*=[[:space:]]*m\[2\];/setenv.resource_version = m[2] ? m[2] + '-wtc181fix20' : 'wtc181fix20';/" "$LUCI_JS"
-grep -q 'wtc181fix20' "$LUCI_JS" || { echo "ERROR: luci.js cache-bust patch failed"; exit 1; }
+sed -i -E "s/setenv[.]resource_version[[:space:]]*=[[:space:]]*m\[2\];/setenv.resource_version = m[2] ? m[2] + '-$CACHE_TAG' : '$CACHE_TAG';/" "$LUCI_JS"
+grep -q "$CACHE_TAG" "$LUCI_JS" || { echo "ERROR: luci.js cache-bust patch failed"; exit 1; }
+echo "Cache-bust tag: $CACHE_TAG"
 
 # FIX22: inject our firmware version into the LuCI overview page.
 # procd caches boardinfo.release at boot, so editing /etc/openwrt_release is
 # not enough; baking the version into the view JS is deterministic and a new
 # image carries a new JS showing the new version after in-system upgrades.
-FWVER=$(cat "$ROOT/files/etc/wtc181-version" | tr -d ' \r\n')
-echo "$FWVER" | grep -qE '^[0-9]+\.[0-9]+$' || { echo "ERROR: invalid wtc181-version '$FWVER' (want like 1.0)"; exit 1; }
 SYSJS=$(find feeds/luci -path '*/luci-static/resources/view/status/include/10_system.js' -print -quit)
 [ -n "$SYSJS" ] || { echo "ERROR: cannot find luci 10_system.js to inject version"; exit 1; }
 sed -i "s|_('Firmware Version'),|_('Firmware Version'),'WTC181 v${FWVER} / '+|" "$SYSJS"
